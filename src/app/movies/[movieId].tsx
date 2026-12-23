@@ -1,0 +1,66 @@
+import { themedStyles, useAppTheme } from '../../AppTheme';
+import { useEffect, useState } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { getMovie, resolveMediaUrl, type FypMovie } from '../../api';
+
+export default function MovieScreen() {
+  const { colors } = useAppTheme();
+  const styles = useStyles();
+  const { movieId } = useLocalSearchParams<{ movieId: string }>();
+  const id = Number(movieId);
+  const validId = Number.isSafeInteger(id) && id > 0;
+  const [movie, setMovie] = useState<FypMovie>();
+  const [failed, setFailed] = useState(false);
+  const [failedPoster, setFailedPoster] = useState<string>();
+
+  useEffect(() => {
+    if (!validId) return;
+    const controller = new AbortController();
+    getMovie(id, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setMovie(data); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [id, validId]);
+
+  function back() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/fyp');
+  }
+
+  const poster = resolveMediaUrl(movie?.poster);
+
+  return (
+    <SafeAreaView edges={['left', 'right']} style={styles.screen}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to For you" onPress={back} style={styles.back}>
+          <Ionicons name="chevron-back" size={24} color={colors.accent} />
+        </Pressable>
+      </View>
+      {movie ? (
+        <ScrollView contentContainerStyle={styles.content}>
+          {poster && poster !== failedPoster ? (
+            <Image source={{ uri: poster }} style={styles.poster} onError={() => setFailedPoster(poster)} />
+          ) : null}
+          <Text accessibilityRole="header" style={styles.title}>{movie.title}</Text>
+          {movie.description ? <Text style={styles.description}>{movie.description}</Text> : null}
+        </ScrollView>
+      ) : (
+        <Text style={styles.status}>{failed || !validId ? 'Could not open this movie.' : 'Loading movie…'}</Text>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const useStyles = themedStyles(colors => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.surface },
+  header: { paddingHorizontal: 8 },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  content: { padding: 16, gap: 16 },
+  poster: { width: '100%', maxWidth: 340, aspectRatio: 2 / 3, borderRadius: 12, alignSelf: 'center', backgroundColor: colors.surfaceMuted },
+  title: { color: colors.text, fontSize: 26, fontWeight: '700' },
+  description: { color: colors.body, fontSize: 16, lineHeight: 24 },
+  status: { color: colors.secondary, textAlign: 'center', padding: 18 },
+}));

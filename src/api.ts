@@ -1,0 +1,520 @@
+import type { CallKind, CallSignal, CallStatus, IncomingCall, SignalEvent } from './calls/types';
+import type { Chat, ChatUser, Message, Post, UserProfile } from './types';
+
+const BASE = 'https://litloop.duckdns.org';
+
+export class HttpError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+export type ApiSession = {
+  accessToken: string;
+  refresh: (rejectedToken: string) => Promise<string | null>;
+};
+
+let apiSession: ApiSession | null = null;
+
+export function setApiSession(session: ApiSession | null) {
+  apiSession = session;
+}
+
+export function resolveMediaUrl(path?: string | null): string | undefined {
+  const value = path?.trim();
+  if (!value) return undefined;
+
+  try {
+    const source = value.startsWith('//') ? `https:${value}` : value;
+    const url = new URL(source, `${BASE}/`);
+    if (url.protocol === 'https:' || url.protocol === 'http:') {
+      // The server signs the encoded R2 path and query string.
+      return /^https?:\/\//i.test(source) ? source : url.href;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+async function request<T>(path: string, options: RequestInit, accessToken?: string): Promise<T> {
+  const response = await fetch(BASE + path, {
+    ...options,
+    headers: {
+      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...options.headers,
+    },
+  });
+  if (!response.ok) throw new HttpError(response.status);
+  return response.json();
+}
+
+async function req<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const session = apiSession;
+  const accessToken = session?.accessToken;
+  let result: T;
+  try {
+    result = await request<T>(path, options, accessToken);
+  } catch (error) {
+    if (
+      !(error instanceof HttpError) ||
+      error.status !== 401 ||
+      path === '/users/me/password' ||
+      !session ||
+      !accessToken ||
+      session !== apiSession ||
+      options.signal?.aborted
+    )
+      throw error;
+    const replacement = await session.refresh(accessToken);
+    if (!replacement || session !== apiSession || options.signal?.aborted) throw error;
+    result = await request<T>(path, options, replacement);
+  }
+  if (session !== apiSession || options.signal?.aborted) throw new Error('Request canceled.');
+  return result;
+}
+
+export async function listChats(signal?: AbortSignal): Promise<Chat[]> {
+  const response = await req<{ chats: Chat[] }>('/chats', { signal });
+  if (!Array.isArray(response?.chats)) throw new Error('Invalid chat list from the server.');
+  return response.chats;
+}
+
+export async function getMessagePage(
+  id: number,
+  signal?: AbortSignal,
+  after?: number,
+  options?: Pick<RequestInit, 'cache'>,
+) {
+  const query = after === undefined ? '' : `?after=${after}`;
+  const response = await req<{ messages: Message[]; has_more?: boolean }>(`/chats/${id}/messages${query}`, {
+    ...options,
+    signal,
+  });
+  if (!Array.isArray(response?.messages)) throw new Error('Invalid message list from the server.');
+  return { messages: response.messages, hasMore: response.has_more === true };
+}
+
+export async function getMessages(id: number, signal?: AbortSignal, after?: number): Promise<Message[]> {
+  const page = await getMessagePage(id, signal, after);
+  return page.messages;
+}
+
+export async function* getChatHistory(id: number, signal: AbortSignal) {
+  let after: number | undefined;
+  while (!signal.aborted) {
+    const page = await getMessagePage(id, signal, after);
+    if (signal.aborted) return;
+    yield page.messages;
+    if (!page.hasMore) return;
+    const next = page.messages.at(-1)?.id;
+    if (!next || next <= (after ?? 0)) throw new Error('Invalid message cursor.');
+    after = next;
+  }
+}
+
+export type Upload = {
+  kind: 'photo' | 'video' | 'track' | 'file';
+  uri: string;
+  name: string;
+  type: string;
+  file?: File;
+  assetId?: string;
+  trackId?: number;
+  size?: number;
+};
+
+function appendFile(form: FormData, key: string, item: Upload) {
+  if (item.file) form.append(key, item.file, item.name);
+  else form.append(key, { uri: item.uri, name: item.name, type: item.type } as unknown as Blob);
+}
+
+export const getAccount = (signal: AbortSignal) => req<ChatUser>('/users/me', { signal });
+export const editAccount = (username: string, full_name: string) =>
+  req<ChatUser>('/users/me', { method: 'PUT', body: JSON.stringify({ username, full_name }) });
+
+export function setAvatar(item: Upload) {
+  const body = new FormData();
+  appendFile(body, 'file', item);
+  return req<{ avatar: string }>('/users/me/avatar', { method: 'POST', body });
+}
+
+export const changePassword = (old_password: string, new_password: string) =>
+  req('/users/me/password', { method: 'POST', body: JSON.stringify({ old_password, new_password }) });
+
+const uploaded = new WeakMap<Upload, { session: ApiSession; id: number }>();
+
+async function putMedia(item: Upload, url: string, headers: Record<string, string>) {
+  if (item.file) {
+    const response = await fetch(url, { method: 'PUT', headers, body: item.file });
+    if (!response.ok) throw new HttpError(response.status);
+    return response.headers.get('etag');
+  }
+  const { File } = await import('expo-file-system');
+  const result = await new File(item.uri).upload(url, { httpMethod: 'PUT', headers, mimeType: item.type });
+  if (result.status < 200 || result.status >= 300) throw new HttpError(result.status);
+  return Object.entries(result.headers).find(([key]) => key.toLowerCase() === 'etag')?.[1];
+}
+
+async function uploadMedia(item: Upload, session: ApiSession) {
+  const cached = uploaded.get(item);
+  if (cached?.session === session) return cached.id;
+  const post = <T>(action: string, body: object) => {
+    if (session !== apiSession) throw new Error('Account changed');
+    return req<T>('/' + item.kind + 's/' + action, { method: 'POST', body: JSON.stringify(body) });
+  };
+  const { upload_id, key, upload_url, resumable_url } = await post<{
+    upload_id: string;
+    key: string;
+    upload_url?: string;
+    resumable_url?: string;
+  }>('create_presigned_url', { filename: item.name, content_type: item.type });
+  const headers: Record<string, string> = { 'Content-Type': item.type };
+  let url: string;
+  if (resumable_url) url = resumable_url;
+  else if (upload_url) {
+    url = BASE + '/uploads/' + encodeURIComponent(upload_id);
+    headers.Authorization = 'Bearer ' + session.accessToken;
+  } else {
+    ({ url } = await post<{ url: string }>('get_presigned_url', { upload_id, key, part_number: 1 }));
+  }
+  const etag = await putMedia(item, url, headers);
+  if (!upload_url && !resumable_url && !etag) throw new Error('Missing upload receipt');
+  const { id } = await post<{ id: number }>('complete_upload', {
+    upload_id,
+    key,
+    parts: etag ? [{ PartNumber: 1, ETag: etag }] : [],
+    name: item.name,
+    title: item.name,
+  });
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid attachment');
+  uploaded.set(item, { session, id });
+  return id;
+}
+
+export async function createPost(description: string, files: Upload[], progress?: (message: string) => void) {
+  const session = apiSession;
+  if (!session) throw new HttpError(401);
+  const ids = { photo_ids: [] as number[], video_ids: [] as number[], track_ids: [] as number[] };
+  for (const [index, item] of files.entries()) {
+    if (item.kind === 'file') throw new Error('Unsupported attachment');
+    progress?.('Uploading ' + (index + 1) + ' of ' + files.length + '…');
+    const id = item.kind === 'track' && item.trackId ? item.trackId : await uploadMedia(item, session);
+    ids[`${item.kind}_ids`].push(id);
+  }
+  if (session !== apiSession) throw new Error('Account changed');
+  progress?.('Publishing…');
+  return req<Post>('/posts/create', { method: 'POST', body: JSON.stringify({ description, ...ids }) });
+}
+
+export async function sendMessage(id: number, text: string, files: Upload[] = []): Promise<Message> {
+  if (files.some((file) => !file.trackId && (file.size ?? 0) >= 64 * 1024 * 1024)) {
+    throw new Error('Each attachment must be smaller than 64 MB.');
+  }
+  const attachments = [];
+  const account = apiSession;
+  for (const item of files) {
+    if (account !== apiSession) throw new Error('Account changed');
+    if (item.kind === 'track' && item.trackId) {
+      const track = await req<{ r2_url?: string; url?: string; gcs_url?: string; s3_url?: string }>(
+        `/tracks/${item.trackId}`,
+      );
+      const url = resolveMediaUrl(track.r2_url || track.url || track.gcs_url || track.s3_url);
+      if (!url) throw new Error('This track is unavailable.');
+      attachments.push({ url, type: item.kind, name: item.name });
+      continue;
+    }
+    const body = new FormData();
+    appendFile(body, 'file', item);
+    const result = await req<{ url: string }>('/chats/upload', { method: 'POST', body });
+    if (account !== apiSession || !result.url) throw new Error('Upload canceled');
+    attachments.push({ url: result.url, type: item.kind, name: item.name });
+  }
+  if (account !== apiSession) throw new Error('Account changed');
+  const response = await req<{ message: Message }>(`/chats/${id}/send`, {
+    method: 'POST',
+    body: JSON.stringify({ text, attachments }),
+  });
+  return response.message;
+}
+
+type AuthResponse = {
+  token?: string;
+  access_token?: string;
+  access?: string;
+  refresh_token?: string;
+  refresh?: string;
+  user?: ChatUser;
+};
+
+export type AccountSession = {
+  account: ChatUser;
+  accessToken: string;
+  refreshToken?: string;
+};
+
+async function authenticate(path: string, body: object, account?: ChatUser): Promise<AccountSession> {
+  const response = await request<AuthResponse>(path, {
+    method: 'POST',
+    credentials: 'omit',
+    body: JSON.stringify(body),
+  });
+  const accessToken = response.access_token || response.access || response.token;
+  const user = response.user ?? account;
+  if (
+    !accessToken ||
+    !user ||
+    !Number.isSafeInteger(user.id) ||
+    user.id < 1 ||
+    (account && user.id !== account.id)
+  ) {
+    throw new Error('The server returned an invalid account session.');
+  }
+  return {
+    account: { id: user.id, username: user.username, full_name: user.full_name, avatar: user.avatar },
+    accessToken,
+    refreshToken: response.refresh_token || response.refresh,
+  };
+}
+
+export const oauthExchange = (idToken: string) =>
+  authenticate('/users/token-exchange', { id_token: idToken });
+
+export const refreshAccount = (refreshToken: string, account: ChatUser) =>
+  authenticate('/auth/refresh', { refresh: refreshToken }, account);
+
+export const revokeAccountAccess = (accessToken: string) =>
+  request('/auth/logout', { method: 'POST', credentials: 'omit' }, accessToken);
+
+export type FypMovie = {
+  id: number;
+  title: string;
+  poster?: string | null;
+  movie_file?: string | null;
+  description?: string | null;
+};
+
+export type FypMeme = { title: string; url: string; postLink?: string };
+export type MovieSource = 'popular' | 'catalog';
+
+type MoviePage = { items: FypMovie[]; hasNext: boolean; source: MovieSource };
+
+export async function getFypMovies(
+  page: number,
+  source: MovieSource,
+  signal: AbortSignal,
+): Promise<MoviePage> {
+  if (source === 'popular') {
+    try {
+      const data = await req<{
+        results: { db_id: number; title: string; poster_path?: string; backdrop_path?: string }[];
+        total_pages: number;
+      }>(`/movies/feed?page=${page}`, { signal });
+      const items = data.results
+        .filter((movie) => movie.db_id > 0)
+        .map((movie) => ({
+          id: movie.db_id,
+          title: movie.title,
+          poster: movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : undefined,
+          movie_file: movie.backdrop_path
+            ? `https://image.tmdb.org/t/p/w780${movie.backdrop_path}`
+            : undefined,
+        }));
+      return { items, hasNext: page < data.total_pages, source };
+    } catch (error) {
+      if (page !== 1 || !(error instanceof HttpError) || ![502, 503].includes(error.status)) throw error;
+    }
+  }
+
+  const data = await req<{ items: FypMovie[]; next?: number | null; num_pages?: number }>(
+    `/movies/list?page=${page}`,
+    { signal },
+  );
+  return {
+    items: data.items,
+    hasNext: data.num_pages !== undefined ? page < data.num_pages : Boolean(data.next),
+    source: 'catalog',
+  };
+}
+
+export async function getFypMemes(signal: AbortSignal): Promise<FypMeme[]> {
+  const data = await req<{ memes: FypMeme[] } | FypMeme[]>('/memes', { signal });
+  return Array.isArray(data) ? data : data.memes;
+}
+
+export const getMovie = (id: number, signal: AbortSignal) => req<FypMovie>(`/movies/${id}`, { signal });
+
+export const getFeedPage = (page: number, signal: AbortSignal) =>
+  req<{ posts: Post[]; next_page: number | null }>(`/posts/feed?page=${page}`, { signal });
+
+export async function getProfile(username: string, signal: AbortSignal) {
+  try {
+    return await req<UserProfile>(`/users/${encodeURIComponent(username)}`, { signal });
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export async function getProfilePosts(username: string, signal: AbortSignal) {
+  const data = await req<{ posts: Post[] }>(`/users/${encodeURIComponent(username)}/posts`, { signal });
+  return data.posts;
+}
+
+export const getProfileTracks = (username: string, page: number, signal: AbortSignal) =>
+  req<{ tracks: { id: number | string; pk?: number }[]; current_page: number; num_pages: number }>(
+    `/users/${encodeURIComponent(username)}/tracks?page=${page}`,
+    { signal },
+  );
+
+export const togglePostLike = (id: number) =>
+  req<{ liked: boolean; likes_count: number }>(`/posts/${id}/like`, { method: 'POST' });
+
+export const openDirectChat = (userId: number) => req<Chat>(`/chats/direct/${userId}`, { method: 'POST' });
+
+type CallCommand =
+  | { type: 'voip_call_start'; call_type: CallKind }
+  | { type: 'voip_call_accept' | 'voip_call_reject' | 'voip_call_end'; call_id: number }
+  | { type: 'voip_webrtc_signal'; call_id: number; signal_data: CallSignal };
+
+export function sendCallCommand(chatId: number, command: CallCommand) {
+  return req<{ call_id: number; expires_at?: string }>(`/chats/${chatId}/call`, {
+    method: 'POST',
+    body: JSON.stringify(command),
+  });
+}
+
+export async function getIncomingCall(signal: AbortSignal) {
+  const data = await req<{ incoming_call: IncomingCall | null }>('/chats/calls/incoming', {
+    signal,
+    cache: 'no-store',
+  });
+  return data.incoming_call;
+}
+
+export async function getCallState(chatId: number, callId: number, signals: boolean, signal: AbortSignal) {
+  try {
+    return await req<{ status: CallStatus; signals?: SignalEvent[] }>(
+      `/chats/${chatId}/call?call_id=${callId}&signals=${signals ? 1 : 0}`,
+      { signal, cache: 'no-store' },
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return { status: 'completed' as const };
+    throw error;
+  }
+}
+
+export async function getCallIceServers(signal: AbortSignal): Promise<RTCIceServer[]> {
+  const data = await req<{ iceServers?: RTCIceServer[] }>('/chats/ice_servers', { signal });
+  return (data.iceServers ?? []).flatMap((server) => {
+    const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+    const valid = urls.map((url) => url.trim()).filter((url) => /^(stun|turns?):/i.test(url));
+    return valid.length ? [{ ...server, urls: valid }] : [];
+  });
+}
+
+export function openCallSocket() {
+  const url = new URL('/ws/notifications', BASE);
+  url.protocol = 'wss:';
+  url.searchParams.set('token', apiSession?.accessToken ?? '');
+  return new WebSocket(url.href);
+}
+
+export type WebSearchResult = {
+  id: string;
+  url: string;
+  hostname: string;
+  title: string;
+  description: string;
+  favicon?: string;
+};
+
+function webUrl(value: unknown) {
+  if (typeof value !== 'string') return;
+  try {
+    const source = value.trim();
+    const url = new URL(source.startsWith('//') ? `https:${source}` : source);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && url.hostname) return url;
+  } catch {
+    return undefined;
+  }
+}
+
+function searchText(value: unknown) {
+  if (typeof value !== 'string') return '';
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  return value
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-f]+);/gi, (match, entity: string) => {
+      if (!entity.startsWith('#')) return entities[entity.toLowerCase()] ?? match;
+      const code = entity[1]?.toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    })
+    .trim();
+}
+
+export async function getWebSearchPage(query: string, page: number, signal: AbortSignal) {
+  const params = new URLSearchParams({ q: query, page: String(page) });
+  const data = await req<{ results?: unknown[]; next_page?: number | null }>(
+    `/websites/brave/search?${params}`,
+    { signal },
+  );
+  if (!Array.isArray(data?.results)) throw new Error('Invalid search results.');
+
+  const items = new Map<string, WebSearchResult>();
+  for (const value of data.results) {
+    if (!value || typeof value !== 'object') continue;
+    const entry = value as Record<string, unknown>;
+    const url = webUrl(entry.url);
+    if (!url || items.has(url.href)) continue;
+    items.set(url.href, {
+      id: url.href,
+      url: url.href,
+      hostname: url.hostname,
+      title: searchText(entry.title) || url.hostname,
+      description: searchText(entry.body) || searchText(entry.description),
+      favicon: webUrl(entry.favicon)?.href,
+    });
+  }
+  const next =
+    typeof data.next_page === 'number' && Number.isSafeInteger(data.next_page) && data.next_page > page
+      ? data.next_page
+      : null;
+  return { items: [...items.values()], next };
+}
+
+export async function getSearchSuggestions(query: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ q: query, cp: String(query.length) });
+  const data = await req<{ results?: { query?: string }[] }>(`/queries/google/firefox/search?${params}`, {
+    signal,
+  });
+  if (!Array.isArray(data?.results)) return [];
+  const items = data.results.flatMap((item) => {
+    const suggestion = typeof item?.query === 'string' ? item.query.trim() : '';
+    return suggestion ? [suggestion] : [];
+  });
+  return [...new Set(items)].slice(0, 6);
+}
+
+export type Comment = {
+  id: number;
+  uid: string;
+  parent?: string;
+  parent_id?: number;
+  username: string;
+  text: string;
+};
+export const comments = (id: number, signal: AbortSignal) =>
+  req<{ comments: Comment[] }>(`/posts/${id}/comments`, { signal });
+export const reply = (id: number, text: string, parent_comment_id?: number) =>
+  req<Comment>(`/posts/${id}/comments/create`, {
+    method: 'POST',
+    body: JSON.stringify({ text, parent_comment_id }),
+  });
+export const getPost = (id: number, signal: AbortSignal) => req<Post>(`/posts/${id}`, { signal });
+
+export const getTracks = (query: string, page: number, signal: AbortSignal) =>
+  req<{ tracks: { id: string; pk: number }[]; next: number | null }>(
+    `/tracks?page=${page}&page_size=24&q=${encodeURIComponent(query)}`,
+    { signal },
+  );

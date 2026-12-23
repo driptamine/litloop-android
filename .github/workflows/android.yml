@@ -1,0 +1,94 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      LITLOOP_ANDROID_PREVIEW: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install dependencies and check code
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npx expo lint
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --clean --no-install
+      - name: Assemble release APK
+        working-directory: android
+        run: >
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2
+          -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_PREVIEW_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_PREVIEW_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir="$(mktemp -d)"
+          trap 'rm -rf "$signing_dir"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$signing_dir/preview.p12"
+          mkdir -p release
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$apksigner" sign --ks "$signing_dir/preview.p12" --ks-key-alias litloop-preview \
+            --ks-pass env:KEYSTORE_PASSWORD --out release/Litloop-Android.apk \
+            android/app/build/outputs/apk/release/app-release.apk
+          "$apksigner" verify --verbose release/Litloop-Android.apk
+          (cd release && sha256sum Litloop-Android.apk > Litloop-Android.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Litloop-Android
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Litloop-Android
+          path: release
+      - name: Publish APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: android-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          (cd release && sha256sum -c Litloop-Android.apk.sha256)
+          gh release create "$RELEASE_TAG" release/Litloop-Android.apk release/Litloop-Android.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "LitLoop Android · Build $GITHUB_RUN_NUMBER" \
+            --notes "Signed Android preview APK for ARM devices. Installs alongside the original LitLoop app."

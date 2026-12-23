@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.backgroundcalls'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.backgroundcalls"
+}
+
+dependencies {
+  implementation 'androidx.lifecycle:lifecycle-process:2.8.7'
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+}
