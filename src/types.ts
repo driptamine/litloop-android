@@ -24,6 +24,11 @@ export type Chat = {
   unread_count?: number;
 };
 
+export type ChatFolder = {
+  emoji: string;
+  chat_ids: number[];
+};
+
 export type Message = {
   id: number;
   chat_id: number;

@@ -1,15 +1,14 @@
 import { SearchButton } from '../../SearchButton';
 import { useCallback, useState } from 'react';
-import { router, useFocusEffect } from 'expo-router';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountMenu } from '../../AccountMenu';
 import { listChats } from '../../api';
 import { themedStyles } from '../../AppTheme';
-import { ChatRow, isSavedChat } from '../../ChatRow';
+import { ChatConversationList } from '../../ChatConversationList';
 import { useSession } from '../../Session';
 import { SignIn } from '../../SignIn';
-import type { Chat } from '../../types';
 
 export default function ChatsScreen() {
   const styles = useStyles();
@@ -35,13 +34,6 @@ export default function ChatsScreen() {
 
   if (!session) return <SignIn />;
 
-  const savedChat = chats?.find(isSavedChat);
-  const conversations = chats?.filter((chat) => chat.id !== savedChat?.id);
-
-  function openChat(chat: Chat) {
-    router.push({ pathname: '/chat/[chatId]', params: { chatId: String(chat.id) } });
-  }
-
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <View style={styles.header}>
@@ -52,22 +44,7 @@ export default function ChatsScreen() {
         <SearchButton />
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <FlatList
-        data={conversations}
-        keyExtractor={(chat) => String(chat.id)}
-        contentContainerStyle={styles.content}
-        ListHeaderComponent={
-          savedChat ? <ChatRow chat={savedChat} onPress={() => openChat(savedChat)} /> : undefined
-        }
-        ListEmptyComponent={
-          error ? undefined : (
-            <Text style={styles.empty}>
-              {chats === undefined ? 'Loading chats…' : 'No conversations yet.'}
-            </Text>
-          )
-        }
-        renderItem={({ item }) => <ChatRow chat={item} onPress={() => openChat(item)} />}
-      />
+      <ChatConversationList key={session.account.id} chats={chats} chatLoadFailed={!!error} />
     </SafeAreaView>
   );
 }
@@ -82,10 +59,7 @@ const useStyles = themedStyles((colors) =>
       marginTop: 6,
       marginBottom: 6,
     },
-    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     title: { color: colors.text, fontSize: 24, fontWeight: '700' },
-    content: { paddingBottom: 10 },
-    empty: { padding: 10, color: colors.secondary },
     error: { color: colors.error, marginBottom: 8 },
   }),
 );

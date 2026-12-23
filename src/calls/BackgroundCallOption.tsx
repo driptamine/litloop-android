@@ -90,10 +90,14 @@ export function BackgroundCallOption({ disabled }: { disabled?: boolean }) {
         issue !== 'permission' &&
         Number(Platform.Version) >= 26 &&
         backgroundCalls.openListenerSettings && (
-          <Pressable style={styles.settings} onPress={() => backgroundCalls?.openListenerSettings?.()}>
-            <Text style={styles.settingsLabel}>Service notification settings</Text>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.settings}
+            onPress={() => backgroundCalls?.openListenerSettings?.()}
+          >
+            <Text style={styles.settingsLabel}>Hide the background service notification</Text>
             <Text style={styles.detail}>
-              Hide the Background calls category if Android allows it. Keep Incoming calls enabled.
+              In Android settings, turn off the Background calls category and keep Incoming calls enabled.
             </Text>
           </Pressable>
         )}

@@ -1,4 +1,5 @@
 import { themedStyles } from './AppTheme';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { resolveMediaUrl } from './api';
 import { ChatAvatar } from './ChatAvatar';
@@ -26,9 +27,11 @@ export function getChatAvatarUrl(chat: Chat): string | undefined {
 type Props = {
   chat: Chat;
   onPress: () => void;
+  checked?: boolean;
+  disabled?: boolean;
 };
 
-export function ChatRow({ chat, onPress }: Props) {
+export function ChatRow({ chat, onPress, checked, disabled }: Props) {
   const styles = useStyles();
   const saved = isSavedChat(chat);
   const group = chat.chat_type === 'groupchat';
@@ -42,8 +45,10 @@ export function ChatRow({ chat, onPress }: Props) {
 
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
       accessibilityLabel={`${title}, ${previewText}${unread > 0 ? `, ${unread} unread` : ''}`}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.row, saved && styles.savedRow, pressed && styles.pressed]}
     >
@@ -55,7 +60,9 @@ export function ChatRow({ chat, onPress }: Props) {
         </View>
         <Text style={styles.preview} numberOfLines={1}>{previewText}</Text>
       </View>
-      {unread > 0 && (
+      {checked !== undefined ? (
+        <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={24} style={styles.choice} />
+      ) : unread > 0 && (
         <View style={styles.unread}>
           <Text style={styles.unreadLabel}>{unread > 99 ? '99+' : unread}</Text>
         </View>
@@ -81,6 +88,7 @@ const useStyles = themedStyles(colors => StyleSheet.create({
   title: { color: colors.text, fontSize: 16, fontWeight: '600', flexShrink: 1 },
   groupBadge: { color: colors.positive, backgroundColor: colors.positiveSoft, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, fontSize: 11, fontWeight: '600' },
   preview: { color: colors.secondary, fontSize: 14 },
+  choice: { color: colors.accent },
   unread: { minWidth: 24, minHeight: 24, borderRadius: 12, paddingHorizontal: 6, paddingVertical: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.action },
   unreadLabel: { color: colors.onAction, fontWeight: '700', fontSize: 12 },
 }));

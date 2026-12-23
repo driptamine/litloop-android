@@ -1,5 +1,5 @@
 import type { CallKind, CallSignal, CallStatus, IncomingCall, SignalEvent } from './calls/types';
-import type { Chat, ChatUser, Message, Post, UserProfile } from './types';
+import type { Chat, ChatFolder, ChatUser, Message, Post, UserProfile } from './types';
 
 const BASE = 'https://litloop.duckdns.org';
 
@@ -90,6 +90,19 @@ export async function listChats(signal?: AbortSignal): Promise<Chat[]> {
   const response = await req<{ chats: Chat[] }>('/chats', { signal });
   if (!Array.isArray(response?.chats)) throw new Error('Invalid chat list from the server.');
   return response.chats;
+}
+
+export async function listChatFolders(signal: AbortSignal): Promise<ChatFolder[]> {
+  const { tabs } = await req<{ tabs: ChatFolder[] }>('/chats/tabs', { signal });
+  return tabs;
+}
+
+export async function saveChatFolders(tabs: ChatFolder[]): Promise<ChatFolder[]> {
+  const response = await req<{ tabs: ChatFolder[] }>('/chats/tabs', {
+    method: 'PUT',
+    body: JSON.stringify({ tabs }),
+  });
+  return response.tabs;
 }
 
 export async function getMessagePage(

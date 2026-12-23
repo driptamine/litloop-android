@@ -88,21 +88,19 @@ class IncomingCallService : Service(), DefaultLifecycleObserver {
   override fun onCreate() {
     super<Service>.onCreate()
     createChannels()
+    startForeground(SERVICE_NOTIFICATION, NotificationCompat.Builder(this, LISTENER_CHANNEL)
+      .setSmallIcon(R.drawable.ic_litloop_call_service)
+      .setContentTitle("Background calls")
+      .setOnlyAlertOnce(true)
+      .setShowWhen(false)
+      .setContentIntent(appIntent())
+      .setSilent(true)
+      .build())
     instance = this
     lifecycle.addObserver(this)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    startForeground(SERVICE_NOTIFICATION, NotificationCompat.Builder(this, LISTENER_CHANNEL)
-      .setSmallIcon(R.drawable.ic_litloop_call_service)
-      .setContentTitle("LitLoop")
-      .setOnlyAlertOnce(true)
-      .setShowWhen(false)
-      .setContentIntent(appIntent())
-      .setSilent(true)
-      .setOngoing(true)
-      .build())
-
     val session = currentSession
     if (session == null || !isEnabled(this) || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
       stopSelf(startId)
