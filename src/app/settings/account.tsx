@@ -1,7 +1,7 @@
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { AccountOptions } from '../AccountOptions';
+import { AccountOptions } from '../../AccountOptions';
 import {
   changePassword,
   editAccount,
@@ -10,12 +10,12 @@ import {
   resolveMediaUrl,
   setAvatar,
   type Upload,
-} from '../api';
-import { useAppTheme } from '../AppTheme';
-import { ChatAvatar } from '../ChatAvatar';
-import { PageHeader } from '../PageHeader';
-import { useSession } from '../Session';
-import type { ChatUser } from '../types';
+} from '../../api';
+import { useAppTheme } from '../../AppTheme';
+import { ChatAvatar } from '../../ChatAvatar';
+import { PageHeader } from '../../PageHeader';
+import { useSession } from '../../Session';
+import type { ChatUser } from '../../types';
 
 export default function Settings() {
   const { session } = useSession();
@@ -181,7 +181,7 @@ function Editor({ account }: { account: ChatUser }) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <PageHeader title="Settings" />
+      <PageHeader title="Account" />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, gap: 14 }}>
         <Pressable
           disabled={busy}

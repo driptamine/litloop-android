@@ -2,8 +2,8 @@ import { Attachments, PendingFiles } from './Attachments';
 import type { Upload } from './api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { themedStyles, useAppTheme } from './AppTheme';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, router, useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
@@ -23,8 +23,9 @@ import { useCalls } from './calls/CallContext';
 import type { CallKind } from './calls/types';
 import { ChatAvatar } from './ChatAvatar';
 import { getChatAvatarUrl, getChatTitle, isSavedChat } from './ChatRow';
-import { MediaPreview, MediaViewer } from './MediaView';
-import { messageMedia, refreshChatMedia, type ChatAttachment } from './media';
+import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
+import { ChatWallpaper, readWallpaper } from './ChatWallpaper';
+import { messageMedia, type ChatAttachment } from './media';
 import type { Chat, ChatUser, Message } from './types';
 
 const messageTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -43,6 +44,12 @@ type Props = {
 };
 
 export function ChatWindow({ chat, account, onBack }: Props) {
+  const [wallpaper, setWallpaper] = useState(readWallpaper);
+  useFocusEffect(
+    useCallback(() => {
+      setWallpaper(readWallpaper());
+    }, []),
+  );
   const { busy: callBusy, startCall } = useCalls();
   const { colors } = useAppTheme();
   const styles = useStyles();
@@ -244,18 +251,41 @@ export function ChatWindow({ chat, account, onBack }: Props) {
           </View>
         ) : null}
       </View>
-      <FlatList
-        ref={list}
-        data={history}
-        inverted
-        style={styles.history}
-        contentContainerStyle={[styles.historyItems, !history?.length && styles.emptyHistory]}
-        keyExtractor={(message) => String(message.id)}
-        keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={
-          historyError ? (
-            <View style={styles.status}>
-              <Text style={styles.error}>Could not load messages. {historyError}</Text>
+      <View style={styles.history}>
+        <ChatWallpaper choice={wallpaper} background={colors.background} />
+        <FlatList
+          ref={list}
+          data={history}
+          inverted
+          style={{ flex: 1 }}
+          contentContainerStyle={[styles.historyItems, !history?.length && styles.emptyHistory]}
+          keyExtractor={(message) => String(message.id)}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            historyError ? (
+              <View style={styles.status}>
+                <Text style={styles.error}>Could not load messages. {historyError}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setHistoryError('');
+                    setAttempt((count) => count + 1);
+                  }}
+                >
+                  <Text style={styles.retry}>Try again</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Text style={styles.statusText}>
+                {messages === undefined ? 'Loading messages…' : 'No messages yet.'}
+              </Text>
+            )
+          }
+          renderItem={({ item }) => (
+            <MessageBubble chatId={chat.id} message={item} account={account} onOpenMedia={setSelectedMedia} />
+          )}
+          ListFooterComponent={
+            history?.length && historyError ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
@@ -263,32 +293,12 @@ export function ChatWindow({ chat, account, onBack }: Props) {
                   setAttempt((count) => count + 1);
                 }}
               >
-                <Text style={styles.retry}>Try again</Text>
+                <Text style={styles.retry}>Could not load all messages. Try again</Text>
               </Pressable>
-            </View>
-          ) : (
-            <Text style={styles.statusText}>
-              {messages === undefined ? 'Loading messages…' : 'No messages yet.'}
-            </Text>
-          )
-        }
-        renderItem={({ item }) => (
-          <MessageBubble message={item} account={account} onOpenMedia={setSelectedMedia} />
-        )}
-        ListFooterComponent={
-          history?.length && historyError ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setHistoryError('');
-                setAttempt((count) => count + 1);
-              }}
-            >
-              <Text style={styles.retry}>Could not load all messages. Try again</Text>
-            </Pressable>
-          ) : undefined
-        }
-      />
+            ) : undefined
+          }
+        />
+      </View>
       {picker ? (
         <Attachments files={files} setFiles={setFiles} sending={sending} close={() => show(false)}>
           {composer}
@@ -297,11 +307,11 @@ export function ChatWindow({ chat, account, onBack }: Props) {
         composer
       )}
       {selectedMedia ? (
-        <MediaViewer
+        <ChatMediaViewer
+          chatId={chat.id}
           key={selectedMedia.id}
           item={selectedMedia}
           onClose={() => setSelectedMedia(undefined)}
-          reload={(item, signal) => refreshChatMedia(chat.id, item, signal)}
         />
       ) : null}
     </View>
@@ -309,10 +319,12 @@ export function ChatWindow({ chat, account, onBack }: Props) {
 }
 
 function MessageBubble({
+  chatId,
   message,
   account,
   onOpenMedia,
 }: {
+  chatId: number;
   message: Message;
   account?: ChatUser;
   onOpenMedia: (item: ChatAttachment) => void;
@@ -369,7 +381,7 @@ function MessageBubble({
         {media.length > 0 ? (
           <View style={[styles.messageMedia, { width: Math.min(width * 0.6, 320) }]}>
             {media.map((item) => (
-              <MediaPreview key={item.id} item={item} onOpen={() => onOpenMedia(item)} />
+              <ChatMediaPreview chatId={chatId} key={item.id} item={item} onOpen={() => onOpenMedia(item)} />
             ))}
           </View>
         ) : null}

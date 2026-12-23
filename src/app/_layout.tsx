@@ -72,7 +72,10 @@ function RootStack() {
                       <Stack.Screen name="chat/[chatId]/index" />
                       <Stack.Screen name="chat/[chatId]/attachments" />
                       <Stack.Screen name="compose" />
-                      <Stack.Screen name="settings" />
+                      <Stack.Screen name="settings/index" />
+                      <Stack.Screen name="settings/account" />
+                      <Stack.Screen name="settings/appearance" />
+                      <Stack.Screen name="settings/storage" />
                     </Stack.Protected>
                     <Stack.Screen name="post/[id]" />
                     <Stack.Screen name="meme/[id]" />

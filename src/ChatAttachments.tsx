@@ -1,10 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getChatHistory } from './api';
 import { themedStyles, useAppTheme } from './AppTheme';
-import { MediaPreview, MediaViewer } from './MediaView';
-import { messageMedia, refreshChatMedia, type MediaCategory, type ChatAttachment } from './media';
+import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
+import { messageMedia, type MediaCategory, type ChatAttachment } from './media';
 
 const tabs = [
   { category: 'photo', label: 'Photos' },
@@ -40,7 +48,7 @@ export function ChatAttachments({ chatId, onBack }: Props) {
         for await (const page of getChatHistory(chatId, controller.signal)) {
           if (controller.signal.aborted) return;
           const items = page.slice().reverse().flatMap(messageMedia);
-          if (items.length) setAttachments(previous => [...items, ...previous]);
+          if (items.length) setAttachments((previous) => [...items, ...previous]);
         }
       } catch {
         if (!controller.signal.aborted) setLoadError(true);
@@ -57,24 +65,31 @@ export function ChatAttachments({ chatId, onBack }: Props) {
     setAttachments([]);
     setLoadError(false);
     setLoading(true);
-    setAttempt(value => value + 1);
+    setAttempt((value) => value + 1);
   }
 
   const photos = activeTab === 'photo';
-  const items = attachments.filter(item => item.category === activeTab);
-  const label = tabs.find(tab => tab.category === activeTab)?.label.toLowerCase();
+  const items = attachments.filter((item) => item.category === activeTab);
+  const label = tabs.find((tab) => tab.category === activeTab)?.label.toLowerCase();
   const tileSize = Math.max(1, (width - 2 * listPadding - (columns - 1) * gridGap) / columns);
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to chat" onPress={onBack} style={styles.backButton}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to chat"
+          onPress={onBack}
+          style={styles.backButton}
+        >
           <View style={styles.backArrow} />
         </Pressable>
-        <Text accessibilityRole="header" style={styles.title}>Attachments</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          Attachments
+        </Text>
       </View>
       <View style={styles.tabs} accessibilityRole="tablist">
-        {tabs.map(tab => (
+        {tabs.map((tab) => (
           <Pressable
             key={tab.category}
             accessibilityRole="tab"
@@ -82,59 +97,92 @@ export function ChatAttachments({ chatId, onBack }: Props) {
             onPress={() => setActiveTab(tab.category)}
             style={[styles.tab, tab.category === activeTab && styles.activeTab]}
           >
-            <Text style={[styles.tabLabel, tab.category === activeTab && styles.activeLabel]}>{tab.label}</Text>
+            <Text style={[styles.tabLabel, tab.category === activeTab && styles.activeLabel]}>
+              {tab.label}
+            </Text>
           </Pressable>
         ))}
       </View>
       <FlatList
         key={activeTab}
         data={items}
-        keyExtractor={item => item.id}
+        keyExtractor={(item) => item.id}
         numColumns={photos ? columns : 1}
         columnWrapperStyle={photos ? styles.columns : undefined}
         contentContainerStyle={styles.content}
-        ListEmptyComponent={!loading && !loadError ? (
-          <Text style={styles.empty}>No {label} found</Text>
-        ) : undefined}
-        ListFooterComponent={loading ? (
-          <ActivityIndicator accessibilityLabel="Loading attachments" color={colors.positive} style={styles.loading} />
-        ) : loadError ? (
-          <View style={styles.status}>
-            <Text style={styles.empty}>Could not load all attachments.</Text>
-            <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}>
-              <Text style={styles.activeLabel}>Try again</Text>
-            </Pressable>
-          </View>
-        ) : undefined}
+        ListEmptyComponent={
+          !loading && !loadError ? <Text style={styles.empty}>No {label} found</Text> : undefined
+        }
+        ListFooterComponent={
+          loading ? (
+            <ActivityIndicator
+              accessibilityLabel="Loading attachments"
+              color={colors.positive}
+              style={styles.loading}
+            />
+          ) : loadError ? (
+            <View style={styles.status}>
+              <Text style={styles.empty}>Could not load all attachments.</Text>
+              <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}>
+                <Text style={styles.activeLabel}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : undefined
+        }
         ItemSeparatorComponent={photos ? undefined : () => <View style={styles.separator} />}
         renderItem={({ item }) => (
-          <MediaPreview item={item} onOpen={() => setSelectedMedia(item)} style={photos ? { width: tileSize, height: tileSize } : undefined} />
+          <ChatMediaPreview
+            chatId={chatId}
+            item={item}
+            onOpen={() => setSelectedMedia(item)}
+            style={photos ? { width: tileSize, height: tileSize } : undefined}
+          />
         )}
       />
       {selectedMedia ? (
-        <MediaViewer key={selectedMedia.id} item={selectedMedia} onClose={() => setSelectedMedia(undefined)}
-          reload={(item, signal) => refreshChatMedia(chatId, item, signal)} />
+        <ChatMediaViewer
+          chatId={chatId}
+          key={selectedMedia.id}
+          item={selectedMedia}
+          onClose={() => setSelectedMedia(undefined)}
+        />
       ) : null}
     </SafeAreaView>
   );
 }
 
-const useStyles = themedStyles(colors => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.surface },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 1 },
-  backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  backArrow: { width: 11, height: 11, borderLeftWidth: 2, borderBottomWidth: 2, borderColor: colors.accent, transform: [{ rotate: '45deg' }] },
-  title: { color: colors.text, fontSize: 21, fontWeight: '700' },
-  tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' },
-  activeTab: { borderColor: colors.positive },
-  tabLabel: { color: colors.secondary, fontSize: 14 },
-  activeLabel: { color: colors.positive, fontWeight: '700' },
-  content: { padding: listPadding },
-  columns: { gap: gridGap, marginBottom: gridGap },
-  separator: { height: gridGap },
-  status: { alignItems: 'center' },
-  empty: { color: colors.secondary, textAlign: 'center', paddingTop: 24, paddingBottom: 12 },
-  retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
-  loading: { marginTop: 24 },
-}));
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.surface },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 1 },
+    backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    backArrow: {
+      width: 11,
+      height: 11,
+      borderLeftWidth: 2,
+      borderBottomWidth: 2,
+      borderColor: colors.accent,
+      transform: [{ rotate: '45deg' }],
+    },
+    title: { color: colors.text, fontSize: 21, fontWeight: '700' },
+    tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+    tab: {
+      flex: 1,
+      minHeight: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderBottomWidth: 2,
+      borderColor: 'transparent',
+    },
+    activeTab: { borderColor: colors.positive },
+    tabLabel: { color: colors.secondary, fontSize: 14 },
+    activeLabel: { color: colors.positive, fontWeight: '700' },
+    content: { padding: listPadding },
+    columns: { gap: gridGap, marginBottom: gridGap },
+    separator: { height: gridGap },
+    status: { alignItems: 'center' },
+    empty: { color: colors.secondary, textAlign: 'center', paddingTop: 24, paddingBottom: 12 },
+    retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
+    loading: { marginTop: 24 },
+  }),
+);

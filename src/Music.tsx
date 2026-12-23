@@ -96,7 +96,7 @@ function toggle(player: AudioPlayer) {
   player.play();
 }
 
-function Timeline({ player }: { player: AudioPlayer }) {
+function Timeline({ player, aligned = false }: { player: AudioPlayer; aligned?: boolean }) {
   const { colors } = useAppTheme();
   const { currentTime, duration } = useAudioPlayerStatus(player);
   const [drag, setDrag] = useState<{ start: number; time: number }>();
@@ -114,7 +114,7 @@ function Timeline({ player }: { player: AudioPlayer }) {
     <View>
       <Slider
         accessibilityLabel="Seek"
-        style={{ height: 32, marginHorizontal: -6 }}
+        style={{ height: 32, marginHorizontal: aligned && Platform.OS === 'android' ? -16 : -6 }}
         minimumValue={0}
         maximumValue={limit || 1}
         disabled={!limit}
@@ -268,11 +268,11 @@ export function usePauseMusic() {
   return useContext(Music)?.pause;
 }
 
-export function TrackRow({ item }: { item: MediaItem }) {
+export function TrackRow({ item, prepare }: { item: MediaItem; prepare?: () => MediaItem }) {
   const { track, player, play } = useContext(Music)!;
   const { colors } = useAppTheme();
   const current = item.id === track?.id;
-  const press = () => (current && !player.currentStatus.error ? toggle(player) : play(item));
+  const press = () => (current && !player.currentStatus.error ? toggle(player) : play(prepare?.() ?? item));
   return (
     <View
       style={{
@@ -321,7 +321,7 @@ export function TrackRow({ item }: { item: MediaItem }) {
           )}
         </Pressable>
         {current ? (
-          <Timeline player={player} />
+          <Timeline player={player} aligned />
         ) : (
           <Text style={{ fontSize: 11, color: colors.muted }}>
             {item.duration ? '0:00 / ' + clock(item.duration) : ''}

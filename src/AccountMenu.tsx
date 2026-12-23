@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -73,28 +73,37 @@ export function AccountMenu() {
                 )}
                 <View style={styles.links}>
                   {destinations.map(({ href, label, icon }) => (
-                    <Link key={href} href={href} asChild onPress={close}>
-                      <Pressable
-                        accessibilityRole="link"
-                        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                      >
+                    <Pressable
+                      key={href}
+                      accessibilityRole="link"
+                      onPress={() => {
+                        close();
+                        router.push(href);
+                      }}
+                      style={({ pressed }) => [styles.rowButton, pressed && styles.pressed]}
+                    >
+                      <View style={styles.row}>
                         <Ionicons name={icon} size={23} color={colors.text} />
                         <Text style={styles.label}>{label}</Text>
-                      </Pressable>
-                    </Link>
+                      </View>
+                    </Pressable>
                   ))}
                 </View>
                 {account && (
                   <View style={styles.settings}>
-                    <Link href="/settings" asChild onPress={close}>
-                      <Pressable
-                        accessibilityRole="link"
-                        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                      >
+                    <Pressable
+                      accessibilityRole="link"
+                      onPress={() => {
+                        close();
+                        router.push('/settings');
+                      }}
+                      style={({ pressed }) => [styles.rowButton, pressed && styles.pressed]}
+                    >
+                      <View style={styles.row}>
                         <Ionicons name="settings-outline" size={22} color={colors.secondary} />
                         <Text style={styles.settingLabel}>Settings</Text>
-                      </Pressable>
-                    </Link>
+                      </View>
+                    </Pressable>
                   </View>
                 )}
               </ScrollView>
@@ -143,6 +152,7 @@ const useStyles = themedStyles((colors) =>
     name: { fontSize: 23, fontWeight: '800', color: colors.text },
     handle: { fontSize: 14, color: colors.secondary, marginTop: 4 },
     links: { marginTop: 22, gap: 2 },
+    rowButton: { borderRadius: 12 },
     row: {
       minHeight: 53,
       flexDirection: 'row',

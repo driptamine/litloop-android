@@ -80,6 +80,14 @@ function VideoSurface({
   const [started, setStarted] = useState(autoPlay && !busy);
   const [drag, setDrag] = useState<{ start: number; time: number }>();
   const [seek, setSeek] = useState<number>();
+  const [centerVisible, setCenterVisible] = useState(false);
+  const centerTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(centerTimer.current), []);
+  function showCenterControl() {
+    clearTimeout(centerTimer.current);
+    setCenterVisible(true);
+    centerTimer.current = setTimeout(() => setCenterVisible(false), 2200);
+  }
   const [hideControls, setHideControls] = useState(false);
   const player = useVideoPlayer(uri, (instance) => {
     instance.timeUpdateEventInterval = 0.2;
@@ -158,14 +166,35 @@ function VideoSurface({
           />
         ) : null}
         {started && status === 'loading' ? <ActivityIndicator color="#fff" /> : null}
-        {inline && !fullscreen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Show playback control"
+          style={StyleSheet.absoluteFill}
+          onPress={showCenterControl}
+        />
+        {inline && !fullscreen && !overlayVisible && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open video"
-            style={StyleSheet.absoluteFill}
+            accessibilityLabel="Full screen"
             onPress={() => expand(true)}
-          />
-        ) : null}
+            style={styles.quickExpand}
+          >
+            <Ionicons name="expand-outline" size={21} color="#fff" />
+          </Pressable>
+        )}
+        {centerVisible && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'}
+            onPress={() => {
+              toggle();
+              showCenterControl();
+            }}
+            style={styles.centerControl}
+          >
+            <PlayGlyph playing={isPlaying} size={28} color="#fff" />
+          </Pressable>
+        )}
       </View>
       {overlayVisible && (
         <View style={styles.controls} pointerEvents="box-none">
@@ -250,6 +279,25 @@ const styles = StyleSheet.create({
     zIndex: 2,
     paddingHorizontal: 8,
     paddingTop: 7,
+    backgroundColor: '#0007',
+  },
+  centerControl: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#000a',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickExpand: {
+    position: 'absolute',
+    right: 8,
+    top: 8,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
     backgroundColor: '#0007',
   },
   slider: { height: 28 },

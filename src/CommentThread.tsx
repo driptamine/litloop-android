@@ -7,7 +7,13 @@ import { themedStyles, useAppTheme } from './AppTheme';
 import { ChatAvatar } from './ChatAvatar';
 import { useSession } from './Session';
 
-type TreeEntry = { row: Comment; depth: number; continuing: number[]; hasNextSibling: boolean };
+type TreeEntry = {
+  row: Comment;
+  depth: number;
+  continuing: { level: number; id: number }[];
+  hasNextSibling: boolean;
+  parentId?: number;
+};
 type ThreadRow = TreeEntry & { count: number };
 const indentWidth = 22;
 const maxIndent = 6;
@@ -40,11 +46,14 @@ function flatten(rows: Comment[], hiddenReplies: Set<number>, collapsed: Set<num
     result.push({ ...item, count: replies.length });
     if (!hiddenReplies.has(item.row.id) && !collapsed.has(item.row.id)) {
       const continuing =
-        item.depth > 0 && item.hasNextSibling ? [...item.continuing, item.depth - 1] : item.continuing;
+        item.depth > 0 && item.hasNextSibling
+          ? [...item.continuing, { level: item.depth - 1, id: item.parentId! }]
+          : item.continuing;
       for (let i = replies.length - 1; i >= 0; i--) {
         stack.push({
           row: replies[i],
           depth: item.depth + 1,
+          parentId: item.row.id,
           continuing,
           hasNextSibling: i < replies.length - 1,
         });
@@ -209,7 +218,7 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
           <ActivityIndicator color={colors.accent} style={styles.empty} />
         )
       }
-      renderItem={({ item: { row, depth, count, continuing, hasNextSibling } }) => {
+      renderItem={({ item: { row, depth, count, continuing, hasNextSibling, parentId } }) => {
         const name = row.username || 'Anonymous';
         const isCollapsed = collapsed.has(row.id);
         const repliesVisible = !hiddenReplies.has(row.id);
@@ -219,20 +228,48 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
         const parentRail = level - 1;
         return (
           <View style={[styles.comment, { paddingLeft: indent }]}>
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
               {continuing
-                .filter((rail) => rail < parentRail)
+                .filter((rail) => rail.level < parentRail)
                 .map((rail) => (
-                  <View key={rail} style={[styles.stem, { left: lineX(rail) }]} />
+                  <Pressable
+                    key={rail.level}
+                    accessibilityRole="button"
+                    accessibilityLabel="Collapse ancestor thread"
+                    hitSlop={{ left: 8, right: 8 }}
+                    style={[styles.stem, { left: lineX(rail.level) }]}
+                    onPress={() => setCollapsed((ids) => flip(ids, rail.id))}
+                  />
                 ))}
               {parentRail >= 0 && (
                 <>
-                  {hasNextSibling && <View style={[styles.stem, { left: lineX(parentRail) }]} />}
-                  <View style={[styles.branch, { left: lineX(parentRail) }]} />
+                  {hasNextSibling && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Collapse parent thread"
+                      hitSlop={{ left: 8, right: 8 }}
+                      style={[styles.stem, { left: lineX(parentRail) }]}
+                      onPress={() => {
+                        if (parentId) setCollapsed((ids) => flip(ids, parentId));
+                      }}
+                    />
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={isCollapsed ? 'Expand reply' : 'Collapse reply'}
+                    style={[styles.branch, { left: lineX(parentRail) }]}
+                    onPress={() => setCollapsed((ids) => flip(ids, row.id))}
+                  />
                 </>
               )}
               {count > 0 && !isCollapsed && repliesVisible && (
-                <View style={[styles.stem, { left: lineX(level), top: rowPadding + avatarSize }]} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Collapse thread"
+                  hitSlop={{ left: 9, right: 9 }}
+                  style={[styles.stem, { left: lineX(level), top: rowPadding + avatarSize }]}
+                  onPress={() => setCollapsed((ids) => flip(ids, row.id))}
+                />
               )}
             </View>
             <View style={styles.rail}>

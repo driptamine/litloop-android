@@ -1,5 +1,4 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -84,7 +83,7 @@ export function PostActions({
           style={styles.button}
         >
           <Ionicons
-            name={post.is_liked ? 'heart' : 'heart-outline'}
+            name={post.is_liked ? 'thumbs-up' : 'thumbs-up-outline'}
             size={20}
             color={post.is_liked ? selectedColor : secondary}
           />
@@ -98,8 +97,8 @@ export function PostActions({
           onPress={() => void react(true)}
           style={styles.button}
         >
-          <MaterialCommunityIcons
-            name={disliked ? 'heart-broken' : 'heart-broken-outline'}
+          <Ionicons
+            name={disliked ? 'thumbs-down' : 'thumbs-down-outline'}
             size={21}
             color={disliked ? selectedColor : secondary}
           />
