@@ -94,7 +94,7 @@ class IncomingCallService : Service(), DefaultLifecycleObserver {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     startForeground(SERVICE_NOTIFICATION, NotificationCompat.Builder(this, LISTENER_CHANNEL)
-      .setSmallIcon(android.R.drawable.sym_call_incoming)
+      .setSmallIcon(R.drawable.ic_litloop_call_service)
       .setContentTitle("LitLoop")
       .setOnlyAlertOnce(true)
       .setShowWhen(false)

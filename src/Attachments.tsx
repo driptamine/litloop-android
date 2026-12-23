@@ -1,8 +1,9 @@
+import Slider from '@react-native-community/slider';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Documents from 'expo-document-picker';
 import * as Picker from 'expo-image-picker';
 import * as Library from 'expo-media-library/legacy';
-import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -279,44 +280,146 @@ export function Attachments({
   );
 }
 
-function GalleryGrid({
-  kind,
-  files,
-  disabled,
-  toggle,
-  choose,
-}: {
+type GalleryProps = {
   kind: 'photo' | 'video';
   files: Upload[];
   disabled: boolean;
   toggle: (asset: Library.Asset) => void;
   choose: () => void;
-}) {
+};
+
+function monthIndex(timestamp: number) {
+  const date = new Date(timestamp);
+  return date.getFullYear() * 12 + date.getMonth();
+}
+
+function monthStart(index: number) {
+  return new Date(Math.floor(index / 12), index % 12, 1).getTime();
+}
+
+const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+
+function GalleryGrid(props: GalleryProps) {
+  const { colors } = useAppTheme();
+  const { kind, choose, disabled } = props;
+  const [allowed, setAllowed] = useState(false);
+  const [loading, setLoading] = useState(Platform.OS !== 'web');
+  const [range, setRange] = useState<{ earliest: number; latest: number }>();
+  const [selected, select] = useState<number>();
+  const [dragging, drag] = useState<number>();
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let active = true;
+    async function prepare() {
+      const existing = await Library.getPermissionsAsync(false, [kind]);
+      const permission =
+        existing.granted || !existing.canAskAgain
+          ? existing
+          : await Library.requestPermissionsAsync(false, [kind]);
+      if (!active || !permission.granted) return;
+      setAllowed(true);
+      const [oldest, newest] = await Promise.all([
+        Library.getAssetsAsync({ first: 1, mediaType: kind, sortBy: [['creationTime', true]] }),
+        Library.getAssetsAsync({ first: 1, mediaType: kind, sortBy: [['creationTime', false]] }),
+      ]);
+      const from = oldest.assets[0]?.creationTime;
+      const to = newest.assets[0]?.creationTime;
+      if (active && from && to && Number.isFinite(from) && Number.isFinite(to)) {
+        setRange({ earliest: monthIndex(from), latest: monthIndex(to) });
+      }
+    }
+    void prepare()
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [kind]);
+
+  if (!allowed)
+    return loading ? (
+      <ListStatus loading failed={false} retry={() => {}} />
+    ) : (
+      <PickerButton
+        label={kind === 'photo' ? 'Choose photos' : 'Choose videos'}
+        onPress={choose}
+        disabled={disabled}
+      />
+    );
+
+  const shown = dragging ?? selected ?? range?.latest;
+  return (
+    <View style={{ flex: 1 }}>
+      {range && shown !== undefined && (
+        <View style={styles.dateBar}>
+          {selected !== undefined && (
+            <Pressable accessibilityRole="button" onPress={() => select(undefined)} style={styles.allDates}>
+              <Text style={{ color: colors.accent, fontWeight: '700' }}>All dates</Text>
+            </Pressable>
+          )}
+          <View style={[styles.datePill, { backgroundColor: colors.surfaceMuted }]}>
+            <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }}>
+              {monthLabel.format(monthStart(shown))}
+            </Text>
+            <Slider
+              accessibilityLabel="Gallery month and year"
+              accessibilityValue={{ text: monthLabel.format(monthStart(shown)) }}
+              minimumValue={0}
+              maximumValue={Math.max(1, range.latest - range.earliest)}
+              step={1}
+              value={(selected ?? range.latest) - range.earliest}
+              disabled={disabled || range.earliest === range.latest}
+              thumbTintColor={colors.accent}
+              minimumTrackTintColor={colors.accent}
+              maximumTrackTintColor={colors.border}
+              style={styles.dateSlider}
+              onValueChange={(value) => drag(range.earliest + Math.round(value))}
+              onSlidingComplete={(value) => {
+                select(range.earliest + Math.round(value));
+                drag(undefined);
+              }}
+            />
+          </View>
+        </View>
+      )}
+      <GalleryResults key={selected ?? 'all'} {...props} selectedMonth={selected} />
+    </View>
+  );
+}
+
+function GalleryResults({
+  kind,
+  files,
+  disabled,
+  toggle,
+  choose,
+  selectedMonth,
+}: GalleryProps & { selectedMonth?: number }) {
   const { colors } = useAppTheme();
   const cursor = useRef<string | undefined>(undefined);
   const getPage = useCallback(
     async (page: number, signal: AbortSignal) => {
-      if (Platform.OS === 'web') return { items: [], next: null };
-      if (page === 1) {
-        const existing = await Library.getPermissionsAsync(false, [kind]);
-        const permission =
-          existing.granted || !existing.canAskAgain
-            ? existing
-            : await Library.requestPermissionsAsync(false, [kind]);
-        if (!permission.granted || signal.aborted) return { items: [], next: null };
-      }
       const result = await Library.getAssetsAsync({
         first: 45,
         after: page === 1 ? undefined : cursor.current,
         mediaType: kind,
         sortBy: [['creationTime', false]],
+        ...(selectedMonth === undefined
+          ? {}
+          : {
+              createdAfter: monthStart(selectedMonth),
+              createdBefore: monthStart(selectedMonth + 1) - 1,
+            }),
       });
       if (signal.aborted) return { items: [], next: null };
       const hasNext = result.hasNextPage && !!result.endCursor && result.endCursor !== cursor.current;
       cursor.current = result.endCursor;
       return { items: result.assets, next: hasNext ? page + 1 : null };
     },
-    [kind],
+    [kind, selectedMonth],
   );
   const { items, loading, loadMore, failedPage, retry } = usePagedList(getPage);
 
@@ -493,6 +596,25 @@ const styles = StyleSheet.create({
   pill: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 },
   categories: { flexGrow: 1, justifyContent: 'space-evenly', padding: 8 },
   category: { alignItems: 'center', borderRadius: 12, padding: 8, minWidth: 74, gap: 4 },
+  dateBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
+  allDates: { minHeight: 36, justifyContent: 'center' },
+  datePill: {
+    width: 178,
+    borderRadius: 19,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    minHeight: 36,
+  },
+  dateSlider: { flex: 1, height: 32, marginRight: -10 },
   tile: { width: '33.33%', aspectRatio: 1, borderWidth: 1, borderColor: 'transparent', overflow: 'hidden' },
   videoTile: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8, gap: 3 },
   check: { position: 'absolute', right: 6, top: 6 },
