@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useAppTheme } from '../../AppTheme';
 import {
   getHnItem,
@@ -12,12 +12,15 @@ import {
   type HnFeed,
   type HnItem,
 } from '../../hackerNews';
+import { HnBookmark } from '../../HnDiscussion';
+import { useHnBookmarks } from '../../hnBookmarks';
+import { HnText } from '../../HnText';
 import { PageHeader } from '../../PageHeader';
 import { usePagedList } from '../../usePagedList';
 
 export default function HackerNewsScreen() {
   const { colors } = useAppTheme();
-  const [feed, setFeed] = useState<HnFeed>('top');
+  const [feed, setFeed] = useState<HnFeed | 'bookmarks'>('top');
   return (
     <View style={{ flex: 1 }}>
       <PageHeader title="Hacker News" />
@@ -27,7 +30,7 @@ export default function HackerNewsScreen() {
         style={{ flexGrow: 0 }}
         contentContainerStyle={styles.tabs}
       >
-        {(Object.keys(hnFeeds) as HnFeed[]).map((key) => (
+        {([...Object.keys(hnFeeds), 'bookmarks'] as (HnFeed | 'bookmarks')[]).map((key) => (
           <Pressable
             key={key}
             accessibilityRole="tab"
@@ -35,13 +38,13 @@ export default function HackerNewsScreen() {
             onPress={() => setFeed(key)}
             style={[styles.tab, { backgroundColor: key === feed ? colors.accentSoft : colors.surfaceMuted }]}
           >
-            <Text style={{ color: key === feed ? colors.accent : colors.text, fontWeight: '700' }}>
-              {hnFeeds[key]}
-            </Text>
+            <HnText style={{ color: key === feed ? colors.accent : colors.text, fontWeight: '700' }}>
+              {key === 'bookmarks' ? 'Bookmarks' : hnFeeds[key]}
+            </HnText>
           </Pressable>
         ))}
       </ScrollView>
-      <Feed key={feed} feed={feed} />
+      {feed === 'bookmarks' ? <Bookmarks /> : <Feed key={feed} feed={feed} />}
     </View>
   );
 }
@@ -78,16 +81,16 @@ function Feed({ feed }: { feed: HnFeed }) {
       contentContainerStyle={styles.list}
       ListEmptyComponent={
         !loading && failedPage === null ? (
-          <Text style={{ color: colors.secondary }}>No stories.</Text>
+          <HnText style={{ color: colors.secondary }}>No stories.</HnText>
         ) : undefined
       }
       ListFooterComponent={
         loading && !refreshing ? (
           <ActivityIndicator color={colors.accent} />
         ) : failedPage !== null ? (
-          <Text accessibilityRole="button" onPress={retry} style={{ color: colors.accent, padding: 12 }}>
+          <HnText accessibilityRole="button" onPress={retry} style={{ color: colors.accent, padding: 12 }}>
             Could not load stories. Retry
-          </Text>
+          </HnText>
         ) : undefined
       }
       renderItem={({ item }) => {
@@ -98,21 +101,54 @@ function Feed({ feed }: { feed: HnFeed }) {
             onPress={() => router.push({ pathname: '/hn/[id]', params: { id: String(item.id) } })}
             style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
-            <Text style={[styles.title, { color: colors.text }]}>{hnText(item.title ?? '')}</Text>
+            <HnText headline style={[styles.title, { color: colors.text }]}>
+              {hnText(item.title ?? '')}
+            </HnText>
             <View style={styles.meta}>
-              <Text numberOfLines={1} style={{ color: colors.secondary, flexShrink: 1 }}>
+              <HnText numberOfLines={1} style={{ color: colors.secondary, flexShrink: 1 }}>
                 {[source?.hostname, item.by, item.score === undefined ? undefined : `${item.score} points`]
                   .filter(Boolean)
                   .join(' · ')}
-              </Text>
+              </HnText>
+              <HnBookmark id={item.id} title={hnText(item.title ?? '')} />
               <View style={styles.replies}>
                 <Ionicons name="chatbubble-outline" size={15} color={colors.secondary} />
-                <Text style={{ color: colors.secondary }}>{item.descendants ?? item.kids?.length ?? 0}</Text>
+                <HnText style={{ color: colors.secondary }}>
+                  {item.descendants ?? item.kids?.length ?? 0}
+                </HnText>
               </View>
             </View>
           </Pressable>
         );
       }}
+    />
+  );
+}
+
+function Bookmarks() {
+  const { colors } = useAppTheme();
+  const bookmarks = useHnBookmarks();
+  return (
+    <FlatList
+      data={bookmarks}
+      keyExtractor={(item) => String(item.id)}
+      contentContainerStyle={styles.list}
+      ListEmptyComponent={<HnText style={{ color: colors.secondary }}>No Hacker News bookmarks yet.</HnText>}
+      renderItem={({ item }) => (
+        <View
+          style={[styles.card, styles.meta, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <HnText
+            headline
+            accessibilityRole="link"
+            style={[styles.title, { color: colors.text, flex: 1 }]}
+            onPress={() => router.push({ pathname: '/hn/[id]', params: { id: String(item.id) } })}
+          >
+            {item.title}
+          </HnText>
+          <HnBookmark id={item.id} title={item.title} />
+        </View>
+      )}
     />
   );
 }

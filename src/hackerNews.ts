@@ -18,6 +18,7 @@ export type HnItem = {
   score?: number;
   descendants?: number;
   kids?: number[];
+  parent?: number;
   dead?: boolean;
   deleted?: boolean;
 };
@@ -33,9 +34,9 @@ export const getHnStories = (feed: HnFeed, signal: AbortSignal) =>
 
 export const getHnItem = (id: number, signal: AbortSignal) => get<HnItem | null>(`/item/${id}.json`, signal);
 
-export function hnText(html: string) {
+export function hnText(html: string, trim = true) {
   const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
-  return html
+  const decoded = html
     .replace(/<\/?(?:p|br)\b[^>]*>/gi, '\n')
     .replace(/<[^>]*>/g, '')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (raw, entity: string) => {
@@ -43,8 +44,8 @@ export function hnText(html: string) {
       const hex = entity[1]?.toLowerCase() === 'x';
       const point = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
       return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : raw;
-    })
-    .trim();
+    });
+  return trim ? decoded.trim() : decoded;
 }
 
 export function hnSource(value: string | undefined) {

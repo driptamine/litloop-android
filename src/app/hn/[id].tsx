@@ -1,10 +1,13 @@
-import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useAppTheme } from '../../AppTheme';
 import { getHnItem, hnSource, hnText, type HnItem } from '../../hackerNews';
+import { HnBookmark, HnComment, HnComments, HnRichText } from '../../HnDiscussion';
+import { HnText } from '../../HnText';
 import { PageHeader } from '../../PageHeader';
-import { usePagedList } from '../../usePagedList';
+
+const emptyPath: number[] = [];
 
 export default function HackerNewsStory() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -13,28 +16,25 @@ export default function HackerNewsStory() {
 
 function Story({ id }: { id: number }) {
   const { colors } = useAppTheme();
-  const [story, setStory] = useState<HnItem>();
+  const [item, setItem] = useState<HnItem | null>();
+  const [failure, setFailure] = useState(false);
+  const [attempt, retry] = useState(0);
+  const valid = Number.isSafeInteger(id) && id > 0;
+  useEffect(() => {
+    if (!valid) return;
+    const request = new AbortController();
+    getHnItem(id, request.signal)
+      .then((result) => {
+        if (!request.signal.aborted) setItem(result);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setFailure(true);
+      });
+    return () => request.abort();
+  }, [id, valid, attempt]);
+
   const [openError, setOpenError] = useState(false);
-
-  const getPage = useCallback(
-    async (page: number, signal: AbortSignal) => {
-      if (!Number.isSafeInteger(id) || id < 1) return { items: [], next: null };
-      const result = await getHnItem(id, signal);
-      if (!result?.title || result.deleted || result.dead) return { items: [], next: null };
-      if (!signal.aborted) setStory(result);
-      const kids = result.kids ?? [];
-      const end = page * 12;
-      const data = await Promise.all(kids.slice(end - 12, end).map((child) => getHnItem(child, signal)));
-      return {
-        items: data.filter((item): item is HnItem => !!item?.text && !item.deleted && !item.dead),
-        next: end < kids.length ? page + 1 : null,
-      };
-    },
-    [id],
-  );
-
-  const { items, loading, failedPage, retry, loadMore } = usePagedList(getPage);
-  const source = hnSource(story?.url);
+  const source = hnSource(item?.url);
   function open(url: string) {
     setOpenError(false);
     void Linking.openURL(url).catch(() => setOpenError(true));
@@ -42,80 +42,102 @@ function Story({ id }: { id: number }) {
   return (
     <View style={{ flex: 1 }}>
       <PageHeader title="Hacker News" />
-      <FlatList
-        data={items}
-        keyExtractor={({ id: commentId }) => String(commentId)}
-        onEndReached={loadMore}
-        onEndReachedThreshold={0.5}
-        contentContainerStyle={styles.list}
-        ListHeaderComponent={
-          story ? (
-            <View style={styles.heading}>
-              <Text
-                accessibilityRole="header"
-                style={{ color: colors.text, fontSize: 23, fontWeight: '800' }}
+      <ScrollView contentContainerStyle={styles.content}>
+        {!valid || item === null ? (
+          <HnText style={{ color: colors.secondary }}>Item not found.</HnText>
+        ) : failure ? (
+          <HnText
+            accessibilityRole="button"
+            onPress={() => {
+              setFailure(false);
+              retry((previous) => previous + 1);
+            }}
+            style={{ color: colors.accent }}
+          >
+            Could not load the discussion. Retry
+          </HnText>
+        ) : item === undefined ? (
+          <ActivityIndicator color={colors.accent} />
+        ) : item.type === 'comment' ? (
+          <>
+            <HnText headline style={[styles.title, { color: colors.text }]}>
+              Comment
+            </HnText>
+            {item.parent && (
+              <HnText
+                accessibilityRole="link"
+                onPress={() => router.push({ pathname: '/hn/[id]', params: { id: String(item.parent) } })}
+                style={{ color: colors.accent }}
               >
-                {hnText(story.title ?? '')}
-              </Text>
-              <Text style={{ color: colors.secondary }}>
-                {[story.by, story.score === undefined ? undefined : `${story.score} points`]
+                Parent item
+              </HnText>
+            )}
+            <HnComment item={item} ancestors={emptyPath} />
+          </>
+        ) : item.title && !item.deleted && !item.dead ? (
+          <>
+            <HnText headline accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+              {hnText(item.title)}
+            </HnText>
+            <View style={styles.meta}>
+              <HnText style={{ color: colors.secondary }}>
+                {[item.by, item.score === undefined ? undefined : `${item.score} points`]
                   .filter(Boolean)
                   .join(' · ')}
-              </Text>
-              {story.text && (
-                <Text selectable style={[styles.text, { color: colors.text }]}>
-                  {hnText(story.text)}
-                </Text>
-              )}
-              {source && (
-                <Pressable accessibilityRole="link" onPress={() => open(source.href)}>
-                  <Text style={{ color: colors.accent }}>{source.hostname} ↗</Text>
-                </Pressable>
-              )}
-              <Pressable
-                accessibilityRole="link"
-                onPress={() => open(`https://news.ycombinator.com/item?id=${id}`)}
-              >
-                <Text style={{ color: colors.accent }}>Open discussion on Hacker News ↗</Text>
-              </Pressable>
-              {openError && (
-                <Text accessibilityRole="alert" style={{ color: colors.error }}>
-                  Could not open the link.
-                </Text>
-              )}
+              </HnText>
+              <HnBookmark id={id} title={hnText(item.title)} />
             </View>
-          ) : undefined
-        }
-        ListEmptyComponent={
-          !loading && failedPage === null ? (
-            <Text style={{ color: colors.secondary }}>{story ? 'No comments yet.' : 'Story not found.'}</Text>
-          ) : undefined
-        }
-        ListFooterComponent={
-          loading ? (
-            <ActivityIndicator color={colors.accent} />
-          ) : failedPage !== null ? (
-            <Text accessibilityRole="button" onPress={retry} style={{ color: colors.accent }}>
-              Could not load the discussion. Retry
-            </Text>
-          ) : undefined
-        }
-        renderItem={({ item }) => (
-          <View style={[styles.comment, { borderColor: colors.border }]}>
-            <Text style={{ color: colors.secondary, fontWeight: '700' }}>{item.by ?? 'Anonymous'}</Text>
-            <Text selectable style={[styles.text, { color: colors.text }]}>
-              {hnText(item.text ?? '')}
-            </Text>
-          </View>
+            {source && (
+              <HnText
+                accessibilityRole="link"
+                onPress={() => open(source.href)}
+                style={{ color: colors.accent }}
+              >
+                Open article · {source.hostname} ↗
+              </HnText>
+            )}
+            <HnText
+              accessibilityRole="link"
+              onPress={() => open(`https://news.ycombinator.com/item?id=${id}`)}
+              style={{ color: colors.accent }}
+            >
+              View on Hacker News ↗
+            </HnText>
+            {openError && (
+              <HnText accessibilityRole="alert" style={{ color: colors.error }}>
+                Could not open the link.
+              </HnText>
+            )}
+            {item.text && <HnRichText html={item.text} />}
+            <HnText
+              accessibilityRole="header"
+              style={[styles.discussion, { color: colors.text, borderColor: colors.border }]}
+            >
+              Comments{item.descendants === undefined ? '' : ` (${item.descendants})`}
+            </HnText>
+            {item.kids?.length ? (
+              <HnComments ids={item.kids} />
+            ) : (
+              <HnText style={{ color: colors.secondary }}>No comments yet.</HnText>
+            )}
+          </>
+        ) : (
+          <HnText style={{ color: colors.secondary }}>Item unavailable.</HnText>
         )}
-      />
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { padding: 16, gap: 14 },
-  heading: { gap: 9, paddingBottom: 12 },
-  text: { lineHeight: 22 },
-  comment: { gap: 6, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  content: { padding: 16, gap: 10 },
+  title: { fontSize: 24, lineHeight: 29, fontWeight: '700' },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -6 },
+  discussion: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginTop: 12,
+    paddingTop: 16,
+    fontSize: 18,
+    fontWeight: '700',
+  },
 });

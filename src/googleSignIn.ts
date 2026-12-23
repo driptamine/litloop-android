@@ -4,7 +4,7 @@ import { HttpError, oauthExchange } from './api';
 const GOOGLE_WEB_CLIENT_ID = '570066117191-b0ob663u6klf2a7v80381h570jsagkqe.apps.googleusercontent.com';
 let configured = false;
 
-export async function chooseGoogleAccount() {
+export async function chooseGoogleAccount(mode: 'account-list' | 'google-dialog' = 'account-list') {
   if (!TurboModuleRegistry.get('NitroModules')) {
     throw new Error('Google sign-in needs the latest LitLoop Android APK.');
   }
@@ -26,8 +26,11 @@ export async function chooseGoogleAccount() {
   try {
     await GoogleOneTapSignIn.checkPlayServices();
     // Ask Credential Manager for all device accounts, including first-time users.
-    let response = await GoogleOneTapSignIn.createAccount();
-    if (isNoSavedCredentialFoundResponse(response)) {
+    let response =
+      mode === 'google-dialog'
+        ? await GoogleOneTapSignIn.presentExplicitSignIn()
+        : await GoogleOneTapSignIn.createAccount();
+    if (mode === 'account-list' && isNoSavedCredentialFoundResponse(response)) {
       response = await GoogleOneTapSignIn.presentExplicitSignIn();
     }
     if (isCancelledResponse(response)) return null;
@@ -42,12 +45,17 @@ export async function chooseGoogleAccount() {
       if (error.code === statusCodes.SIGN_IN_CANCELLED) return null;
       if (error.code === statusCodes.DEVELOPER_ERROR) {
         throw new Error(
-          'Google could not verify this installation. Use LitLoop signed with the original release certificate.',
+          'Google rejected the app registration (DEVELOPER_ERROR). Check the Android OAuth package and signing certificate.',
         );
       }
       if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         throw new Error('Update Google Play services and try again.');
       }
+    }
+    if (isErrorWithCode(error) && error.code === statusCodes.ONE_TAP_START_FAILED) {
+      throw new Error(
+        'Android could not open Google sign-in (ONE_TAP_START_FAILED). You can try the other Google dialog.',
+      );
     }
     throw error;
   }
