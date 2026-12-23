@@ -1,4 +1,5 @@
 import { TrackRow } from './Music';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { themedStyles, useAppTheme } from './AppTheme';
 import type { MediaItem } from './media';
@@ -10,16 +11,21 @@ export function InlinePostMedia({
   item,
   active,
   onPlay,
+  renderDetails,
 }: {
   item: MediaItem;
   active: boolean;
   onPlay: () => void;
+  renderDetails?: (close: () => void) => ReactNode;
 }) {
   const { colors } = useAppTheme();
   const styles = useStyles();
   const video = item.category === 'video';
   const playable = item.sources.length > 0;
-  const player = active && playable && video ? <VideoPlayer item={item} autoPlay /> : null;
+  const player =
+    active && playable && video ? (
+      <VideoPlayer item={item} autoPlay inline renderDetails={renderDetails} />
+    ) : null;
 
   if (video) {
     return (
@@ -68,7 +74,7 @@ const useStyles = themedStyles((colors) =>
       borderRadius: 27,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.action,
+      backgroundColor: '#0006',
     },
     videoTitle: { color: '#e0eaf6', fontWeight: '600' },
     caption: {

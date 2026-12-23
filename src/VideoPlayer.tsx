@@ -3,7 +3,7 @@ import Slider from '@react-native-community/slider';
 import { useEvent, useEventListener } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type VideoPlayer as ExpoVideoPlayer } from 'expo-video';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCalls } from './calls/CallContext';
@@ -11,7 +11,17 @@ import type { MediaItem } from './media';
 import { clock, usePauseMusic } from './Music';
 import { PlayGlyph } from './PlayGlyph';
 
-export function VideoPlayer({ item, autoPlay = false }: { item: MediaItem; autoPlay?: boolean }) {
+export function VideoPlayer({
+  item,
+  autoPlay = false,
+  inline = false,
+  renderDetails,
+}: {
+  item: MediaItem;
+  autoPlay?: boolean;
+  inline?: boolean;
+  renderDetails?: (close: () => void) => ReactNode;
+}) {
   const [sourceIndex, advance] = useState(0);
   const [fullscreen, expand] = useState(false);
   const uri = item.sources[sourceIndex];
@@ -33,6 +43,8 @@ export function VideoPlayer({ item, autoPlay = false }: { item: MediaItem; autoP
       uri={uri}
       item={item}
       autoPlay={autoPlay}
+      inline={inline}
+      renderDetails={renderDetails}
       fullscreen={fullscreen}
       expand={expand}
       onError={() => {
@@ -47,6 +59,8 @@ function VideoSurface({
   uri,
   item,
   autoPlay,
+  inline,
+  renderDetails,
   fullscreen,
   expand,
   onError,
@@ -54,6 +68,8 @@ function VideoSurface({
   uri: string;
   item: MediaItem;
   autoPlay: boolean;
+  inline: boolean;
+  renderDetails?: (close: () => void) => ReactNode;
   fullscreen: boolean;
   expand: (fullscreen: boolean) => void;
   onError: () => void;
@@ -64,6 +80,7 @@ function VideoSurface({
   const [started, setStarted] = useState(autoPlay && !busy);
   const [drag, setDrag] = useState<{ start: number; time: number }>();
   const [seek, setSeek] = useState<number>();
+  const [hideControls, setHideControls] = useState(false);
   const player = useVideoPlayer(uri, (instance) => {
     instance.timeUpdateEventInterval = 0.2;
   });
@@ -73,6 +90,13 @@ function VideoSurface({
   const duration = player.duration;
   const playable = Number.isFinite(duration) && duration > 0;
   const position = seek ?? currentTime;
+  const overlayVisible = fullscreen || !inline || !isPlaying || !hideControls;
+
+  useEffect(() => {
+    if (!isPlaying || fullscreen || !inline || drag || hideControls) return;
+    const timer = setTimeout(() => setHideControls(true), 3200);
+    return () => clearTimeout(timer);
+  }, [drag, fullscreen, hideControls, inline, isPlaying]);
 
   useEffect(() => {
     if (autoPlay && !busy && !autostarted.current) {
@@ -103,6 +127,7 @@ function VideoSurface({
   }, [player]);
 
   function toggle() {
+    setHideControls(false);
     if (player.playing) {
       player.pause();
     } else if (!busy) {
@@ -133,37 +158,33 @@ function VideoSurface({
           />
         ) : null}
         {started && status === 'loading' ? <ActivityIndicator color="#fff" /> : null}
-        {!isPlaying && status !== 'loading' ? (
+        {inline && !fullscreen ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Play video"
-            onPress={toggle}
-            style={styles.hero}
-          >
-            <PlayGlyph playing={false} size={26} color="#121212" />
-          </Pressable>
+            accessibilityLabel="Open video"
+            style={StyleSheet.absoluteFill}
+            onPress={() => expand(true)}
+          />
         ) : null}
       </View>
-      <View style={styles.controls}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'}
-          onPress={toggle}
-          style={styles.button}
-        >
-          <PlayGlyph playing={isPlaying} size={22} color="#fff" />
-        </Pressable>
-        <View style={styles.progress}>
+      {overlayVisible && (
+        <View style={styles.controls} pointerEvents="box-none">
+          {fullscreen && renderDetails?.(() => expand(false))}
           <Slider
             accessibilityLabel="Video progress"
+            style={styles.slider}
             minimumValue={0}
             maximumValue={playable ? duration : 1}
+            step={playable ? Math.min(0.25, duration / 100) : 0}
             value={drag?.start ?? position}
             disabled={!playable}
             minimumTrackTintColor="#fff"
-            maximumTrackTintColor="#687080"
+            maximumTrackTintColor="#ffffff70"
             thumbTintColor="#fff"
-            onSlidingStart={(time) => setDrag({ start: position, time })}
+            onSlidingStart={(time) => {
+              setHideControls(false);
+              setDrag({ start: position, time });
+            }}
             onValueChange={(time) => setDrag((previous) => (previous ? { ...previous, time } : previous))}
             onSlidingComplete={(time) => {
               setDrag(undefined);
@@ -171,19 +192,32 @@ function VideoSurface({
               seekTo(player, time);
             }}
           />
-          <Text style={styles.time}>
-            {clock(drag?.time ?? position)} / {clock(duration)}
-          </Text>
+          <View style={styles.transport}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'}
+              onPress={toggle}
+              style={styles.button}
+            >
+              <PlayGlyph playing={isPlaying} size={22} color="#fff" />
+            </Pressable>
+            <Text style={styles.time}>
+              {clock(drag?.time ?? position)} / {clock(duration)}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={fullscreen ? 'Exit full screen' : 'Full screen'}
+              onPress={() => {
+                setHideControls(false);
+                expand(!fullscreen);
+              }}
+              style={[styles.button, styles.expand]}
+            >
+              <Ionicons name={fullscreen ? 'contract-outline' : 'expand-outline'} size={23} color="#fff" />
+            </Pressable>
+          </View>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={fullscreen ? 'Exit full screen' : 'Full screen'}
-          onPress={() => expand(!fullscreen)}
-          style={styles.button}
-        >
-          <Ionicons name={fullscreen ? 'contract-outline' : 'expand-outline'} size={23} color="#fff" />
-        </Pressable>
-      </View>
+      )}
     </View>
   );
 
@@ -208,17 +242,20 @@ const styles = StyleSheet.create({
   fullscreen: { flex: 1, backgroundColor: '#000' },
   frame: { flex: 1, backgroundColor: '#000' },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000' },
-  hero: {
-    width: 52,
-    height: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 26,
-    backgroundColor: '#fff',
+  controls: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2,
+    paddingHorizontal: 8,
+    paddingTop: 7,
+    backgroundColor: '#0007',
   },
-  controls: { minHeight: 50, flexDirection: 'row', alignItems: 'center', backgroundColor: '#101218' },
-  button: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  progress: { flex: 1, gap: 1 },
-  time: { color: '#fff', fontSize: 11, textAlign: 'center', fontVariant: ['tabular-nums'], paddingBottom: 4 },
+  slider: { height: 28 },
+  transport: { flexDirection: 'row', alignItems: 'center' },
+  button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  expand: { marginLeft: 'auto' },
+  time: { color: '#fff', fontSize: 12, fontVariant: ['tabular-nums'] },
   text: { color: '#fff' },
 });

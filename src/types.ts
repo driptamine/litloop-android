@@ -58,5 +58,8 @@ export type Post = {
   tracks?: unknown[];
   likes_count: number;
   is_liked: boolean;
+  is_disliked?: boolean;
+  dislikes_count?: number;
+  views_count?: number;
   impressions_count?: number;
 };

@@ -1,14 +1,6 @@
 module.exports = ({ config }) => {
-  const githubPreview = process.env.LITLOOP_ANDROID_PREVIEW === '1';
-  if (!githubPreview) return config;
+  const versionCode = Number(process.env.GITHUB_RUN_NUMBER);
+  if (!Number.isSafeInteger(versionCode) || versionCode < 1) return config;
 
-  return {
-    ...config,
-    scheme: 'litloop-preview',
-    android: {
-      ...config.android,
-      package: `${config.android.package}.preview`,
-      versionCode: Number(process.env.GITHUB_RUN_NUMBER || 1),
-    },
-  };
+  return { ...config, android: { ...config.android, versionCode } };
 };

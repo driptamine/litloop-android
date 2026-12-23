@@ -63,7 +63,8 @@
           "photosPermission": "Choose photos and videos to attach to messages and posts."
         }
       ],
-      "expo-video"
+      "expo-video",
+      "./plugins/withLauncherHeart"
     ]
   }
 }

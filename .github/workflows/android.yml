@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 45
     env:
       CI: 'true'
-      LITLOOP_ANDROID_PREVIEW: '1'
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v4
@@ -53,46 +52,13 @@ jobs:
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2
           -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
           "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
-      - name: Sign and verify APK
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_PREVIEW_KEYSTORE }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_PREVIEW_PASSWORD }}
+      - name: Prepare APK for the existing release signature
         run: |
-          set -euo pipefail
-          umask 077
-          signing_dir="$(mktemp -d)"
-          trap 'rm -rf "$signing_dir"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$signing_dir/preview.p12"
           mkdir -p release
-          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
-          "$apksigner" sign --ks "$signing_dir/preview.p12" --ks-key-alias litloop-preview \
-            --ks-pass env:KEYSTORE_PASSWORD --out release/LitLoop-Android.apk \
-            android/app/build/outputs/apk/release/app-release.apk
-          "$apksigner" verify --verbose release/LitLoop-Android.apk
-          (cd release && sha256sum LitLoop-Android.apk > LitLoop-Android.apk.sha256)
+          cp android/app/build/outputs/apk/release/app-release.apk release/LitLoop-Android-ci.apk
+          (cd release && sha256sum LitLoop-Android-ci.apk > LitLoop-Android-ci.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: LitLoop-Android
+          name: LitLoop-Android-for-signing
           path: release/
           if-no-files-found: error
-
-  publish:
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: LitLoop-Android
-          path: release
-      - name: Publish APK and checksum
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: android-${{ github.run_number }}-${{ github.run_attempt }}
-        run: |
-          (cd release && sha256sum -c LitLoop-Android.apk.sha256)
-          gh release create "$RELEASE_TAG" release/LitLoop-Android.apk release/LitLoop-Android.apk.sha256 \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "LitLoop Android · Build $GITHUB_RUN_NUMBER" \
-            --notes "Signed Android preview APK for ARM devices. Installs alongside the original LitLoop app."

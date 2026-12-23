@@ -4,9 +4,9 @@ Android-приложение LitLoop на Expo и React Native.
 
 ## Скачать APK
 
-Готовые сборки доступны на странице [Releases](https://github.com/driptamine/litloop-android/releases). Выберите `LitLoop-Android.apk` в разделе Assets. GitHub Actions собирает и подписывает APK при отправке изменений в `main`.
+Готовые сборки доступны на странице [Releases](https://github.com/driptamine/litloop-android/releases). Выберите `LitLoop-Android.apk` в разделе Assets. GitHub Actions собирает APK при отправке изменений в `main`. Готовый APK для установки подписывается существующим ключом LitLoop и публикуется в Releases.
 
-GitHub-сборка устанавливается как отдельное приложение LitLoop. У неё свой идентификатор пакета и отдельные данные.
+APK с оригинальной подписью обновляет основное приложение LitLoop и сохраняет его данные.
 
 ## Разработка
 

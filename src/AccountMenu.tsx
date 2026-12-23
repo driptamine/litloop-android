@@ -3,18 +3,30 @@ import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ThemeToggle } from './ThemeToggle';
-import { useSession } from './Session';
+import { resolveMediaUrl } from './api';
 import { themedStyles, useAppTheme } from './AppTheme';
+import { ChatAvatar } from './ChatAvatar';
+import { useSession } from './Session';
+import { ThemeToggle } from './ThemeToggle';
 
 export function AccountMenu() {
   const { session } = useSession();
   const account = session?.account;
-
   const { colors } = useAppTheme();
   const styles = useStyles();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  const username = account?.username;
+  const name = account?.full_name || username || 'LitLoop';
+
+  const destinations = [
+    {
+      href: '/profile',
+      label: account ? 'Profile' : 'Sign in',
+      icon: account ? 'person-outline' : 'log-in-outline',
+    },
+    ...(account ? [{ href: '/bookmarks', label: 'Bookmarks', icon: 'bookmark-outline' } as const] : []),
+  ] as const;
 
   return (
     <>
@@ -26,62 +38,72 @@ export function AccountMenu() {
       >
         <Ionicons name="menu" size={27} color={colors.text} />
       </Pressable>
-      {open ? (
-        <Modal animationType="fade" transparent onRequestClose={close}>
-          <SafeAreaView style={styles.backdrop} accessibilityViewIsModal>
+      {open && (
+        <Modal animationType="fade" transparent onRequestClose={close} statusBarTranslucent>
+          <View style={styles.backdrop} accessibilityViewIsModal>
             <Pressable accessibilityLabel="Close menu" style={StyleSheet.absoluteFill} onPress={close} />
-            <View style={styles.card}>
-              <View style={styles.header}>
-                <Text accessibilityRole="header" style={styles.title}>
-                  Menu
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close accounts"
-                  style={styles.trigger}
-                  onPress={close}
-                >
-                  <Ionicons name="close" size={24} color={colors.text} />
-                </Pressable>
-              </View>
+            <SafeAreaView edges={['top', 'bottom', 'left']} style={styles.drawer}>
               <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
-                {account ? (
+                <View style={styles.top}>
                   <Link href="/profile" asChild onPress={close}>
-                    <Pressable accessibilityRole="link" style={styles.profile}>
-                      <Ionicons name="person-outline" size={20} color={colors.accent} />
-                      <Text style={styles.link}>My profile</Text>
+                    <Pressable
+                      accessibilityRole="link"
+                      accessibilityLabel={account ? 'My profile' : 'Sign in'}
+                    >
+                      <ChatAvatar label={name} uri={resolveMediaUrl(account?.avatar)} size={52} round />
                     </Pressable>
                   </Link>
-                ) : null}
-                {account && (
-                  <>
-                    <Link href="/bookmarks" asChild onPress={close}>
-                      <Pressable style={styles.profile}>
-                        <Ionicons name="bookmark-outline" size={20} color={colors.accent} />
-                        <Text style={styles.link}>Bookmarks</Text>
-                      </Pressable>
-                    </Link>
-                    <Link href="/settings" asChild onPress={close}>
-                      <Pressable style={styles.profile}>
-                        <Ionicons name="settings-outline" size={20} color={colors.accent} />
-                        <Text style={styles.link}>Settings</Text>
-                      </Pressable>
-                    </Link>
-                  </>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close menu"
+                    onPress={close}
+                    style={styles.close}
+                  >
+                    <Ionicons name="close" size={21} color={colors.text} />
+                  </Pressable>
+                </View>
+                <Text numberOfLines={1} style={styles.name}>
+                  {name}
+                </Text>
+                {username && (
+                  <Text numberOfLines={1} style={styles.handle}>
+                    @{username}
+                  </Text>
                 )}
-                {!account && (
-                  <Link href="/profile" style={styles.link} onPress={close}>
-                    Sign in
-                  </Link>
+                <View style={styles.links}>
+                  {destinations.map(({ href, label, icon }) => (
+                    <Link key={href} href={href} asChild onPress={close}>
+                      <Pressable
+                        accessibilityRole="link"
+                        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                      >
+                        <Ionicons name={icon} size={23} color={colors.text} />
+                        <Text style={styles.label}>{label}</Text>
+                      </Pressable>
+                    </Link>
+                  ))}
+                </View>
+                {account && (
+                  <View style={styles.settings}>
+                    <Link href="/settings" asChild onPress={close}>
+                      <Pressable
+                        accessibilityRole="link"
+                        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                      >
+                        <Ionicons name="settings-outline" size={22} color={colors.secondary} />
+                        <Text style={styles.settingLabel}>Settings</Text>
+                      </Pressable>
+                    </Link>
+                  </View>
                 )}
               </ScrollView>
-              <View style={{ padding: 14, alignItems: 'flex-start' }}>
+              <View style={styles.footer}>
                 <ThemeToggle />
               </View>
-            </View>
-          </SafeAreaView>
+            </SafeAreaView>
+          </View>
         </Modal>
-      ) : null}
+      )}
     </>
   );
 }
@@ -90,25 +112,44 @@ const useStyles = themedStyles((colors) =>
   StyleSheet.create({
     trigger: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     backdrop: { flex: 1, backgroundColor: '#0008' },
-    card: {
-      width: '84%',
-      maxWidth: 390,
+    drawer: {
       flex: 1,
-      borderTopRightRadius: 18,
-      borderBottomRightRadius: 18,
-      backgroundColor: colors.surface,
+      width: '84%',
+      maxWidth: 380,
+      backgroundColor: colors.background,
+      borderRightWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
     },
-    header: {
-      minHeight: 56,
+    content: { padding: 22, paddingBottom: 12 },
+    top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+    close: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 22,
+      backgroundColor: colors.surfaceMuted,
+    },
+    name: { fontSize: 23, fontWeight: '800', color: colors.text },
+    handle: { fontSize: 14, color: colors.secondary, marginTop: 4 },
+    links: { marginTop: 22, gap: 2 },
+    row: {
+      minHeight: 53,
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingLeft: 16,
-      paddingRight: 8,
+      gap: 16,
+      paddingHorizontal: 4,
+      borderRadius: 12,
     },
-    title: { flex: 1, fontSize: 20, fontWeight: '700', color: colors.text },
-    content: { padding: 16, paddingTop: 0, gap: 8 },
-    profile: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
-    link: { color: colors.accent, fontWeight: '600' },
+    pressed: { backgroundColor: colors.surfaceMuted },
+    label: { fontSize: 18, fontWeight: '700', color: colors.text },
+    settings: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      marginTop: 16,
+      paddingTop: 8,
+    },
+    settingLabel: { fontSize: 16, color: colors.text },
+    footer: { paddingHorizontal: 22, paddingVertical: 14, alignItems: 'flex-start' },
   }),
 );

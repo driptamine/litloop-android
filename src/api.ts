@@ -309,7 +309,7 @@ export async function getFypMovies(
       const data = await req<{
         results: { db_id: number; title: string; poster_path?: string; backdrop_path?: string }[];
         total_pages: number;
-      }>(`/movies/feed?page=${page}`, { signal });
+      }>(`/movies/feed?page=${page}`, { signal, cache: 'no-cache' });
       const items = data.results
         .filter((movie) => movie.db_id > 0)
         .map((movie) => ({
@@ -328,7 +328,7 @@ export async function getFypMovies(
 
   const data = await req<{ items: FypMovie[]; next?: number | null; num_pages?: number }>(
     `/movies/list?page=${page}`,
-    { signal },
+    { signal, cache: 'no-cache' },
   );
   return {
     items: data.items,
@@ -367,8 +367,18 @@ export const getProfileTracks = (username: string, page: number, signal: AbortSi
     { signal },
   );
 
+type PostReactionResult = {
+  liked: boolean;
+  likes_count: number;
+  disliked?: boolean;
+  dislikes_count?: number;
+};
+
 export const togglePostLike = (id: number) =>
-  req<{ liked: boolean; likes_count: number }>(`/posts/${id}/like`, { method: 'POST' });
+  req<PostReactionResult>(`/posts/${id}/like`, { method: 'POST' });
+
+export const togglePostDislike = (id: number) =>
+  req<PostReactionResult>(`/posts/${id}/dislike`, { method: 'POST' });
 
 export const openDirectChat = (userId: number) => req<Chat>(`/chats/direct/${userId}`, { method: 'POST' });
 
@@ -502,6 +512,9 @@ export type Comment = {
   parent?: string;
   parent_id?: number;
   username: string;
+  avatar?: string | null;
+  created_at?: string;
+  score?: number;
   text: string;
 };
 export const comments = (id: number, signal: AbortSignal) =>
