@@ -40,7 +40,7 @@ jobs:
           npx tsc --noEmit
           npx expo lint
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
       - name: Generate Android project
         run: npx expo prebuild --platform android --clean --no-install
       - name: Assemble release APK
