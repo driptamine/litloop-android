@@ -34,7 +34,7 @@ export function AccountMenu() {
         accessibilityRole="button"
         accessibilityLabel="Menu"
         onPress={() => setOpen(true)}
-        style={styles.trigger}
+        style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}
       >
         <Ionicons name="menu" size={27} color={colors.text} />
       </Pressable>
@@ -110,7 +110,16 @@ export function AccountMenu() {
 
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
-    trigger: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    trigger: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface + 'b8',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
     backdrop: { flex: 1, backgroundColor: '#0008' },
     drawer: {
       flex: 1,

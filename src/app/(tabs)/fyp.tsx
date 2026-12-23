@@ -1,6 +1,5 @@
 import { CreatePostButton } from '../../Navigation';
-import { SearchButton } from '../../SearchButton';
-import { AccountMenu } from '../../AccountMenu';
+import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import {
@@ -158,25 +157,18 @@ export default function FypScreen() {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={styles.header}>
-        <AccountMenu />
-        <Text
-          accessibilityRole="header"
-          style={{ flex: 1, color: colors.text, fontSize: 19, fontWeight: '700' }}
-        >
-          FYP
-        </Text>
-        <SearchButton />
-      </View>
-      {openError ? (
-        <Text accessibilityRole="alert" style={styles.status}>
-          {openError}
-        </Text>
-      ) : null}
       <FlatList
         data={groups}
+        ListHeaderComponent={
+          openError ? (
+            <Text accessibilityRole="alert" style={styles.status}>
+              {openError}
+            </Text>
+          ) : undefined
+        }
         refreshing={refreshing}
         onRefresh={refresh}
+        progressViewOffset={feedHeaderHeight}
         keyExtractor={(group) => group[0].key}
         contentContainerStyle={styles.grid}
         onEndReached={loadNext}
@@ -214,6 +206,7 @@ export default function FypScreen() {
           ) : undefined
         }
       />
+      <FeedHeader title="FYP" />
       <CreatePostButton />
     </SafeAreaView>
   );
@@ -261,16 +254,8 @@ function FeedTile({
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginHorizontal: 16,
-      marginTop: 6,
-      marginBottom: 6,
-    },
     title: { color: colors.text, fontSize: 24, fontWeight: '700' },
-    grid: { paddingHorizontal: inset, paddingBottom: 80, alignItems: 'center' },
+    grid: { paddingTop: feedHeaderHeight, paddingHorizontal: inset, paddingBottom: 80, alignItems: 'center' },
     group: { flexDirection: 'row', gap, marginBottom: gap },
     reversed: { flexDirection: 'row-reverse' },
     column: { gap },

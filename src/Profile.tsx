@@ -199,7 +199,7 @@ function Retry({ message, onPress }: { message: string; onPress: () => void }) {
 
 const useStyles = themedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  toolbar: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, gap: 8, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  toolbar: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', gap: 8, paddingHorizontal: 8 },
   back: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   toolbarTitle: { flex: 1, color: colors.text, fontWeight: '700', fontSize: 17 },
   content: { width: '100%', maxWidth: 620, alignSelf: 'center', gap: 10, padding: 14 },

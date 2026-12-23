@@ -1,9 +1,8 @@
 import { CreatePostButton } from '../../Navigation';
-import { SearchButton } from '../../SearchButton';
-import { AccountMenu } from '../../AccountMenu';
+import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getFeedPage } from '../../api';
 import { themedStyles, useAppTheme } from '../../AppTheme';
@@ -35,17 +34,13 @@ function Feed() {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={styles.header}>
-        <AccountMenu />
-        <Text accessibilityRole="header" style={{ flex: 1, color: colors.text, fontSize: 19, fontWeight: '700' }}>Feed</Text>
-        <SearchButton />
-      </View>
       <FlatList
         data={items}
         extraData={activeMediaId}
         keyExtractor={(post) => String(post.id)}
         refreshing={refreshing}
         onRefresh={refresh}
+        progressViewOffset={feedHeaderHeight}
         contentContainerStyle={styles.content}
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
@@ -74,6 +69,7 @@ function Feed() {
         )}
       />
       {media ? <MediaViewer key={media.id} item={media} onClose={() => setMedia(undefined)} /> : null}
+      <FeedHeader title="Feed" />
       <CreatePostButton />
     </SafeAreaView>
   );
@@ -82,16 +78,9 @@ function Feed() {
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginHorizontal: 16,
-      marginTop: 6,
-      marginBottom: 6,
-    },
     title: { color: colors.text, fontSize: 24, fontWeight: '700' },
     content: {
+      paddingTop: feedHeaderHeight,
       paddingHorizontal: 14,
       paddingBottom: 80,
       gap: 10,
