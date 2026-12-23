@@ -49,29 +49,41 @@ async function request<T>(path: string, options: RequestInit, accessToken?: stri
   return response.json();
 }
 
-async function req<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function withApiSession<T>(
+  send: (accessToken?: string) => Promise<T>,
+  signal?: AbortSignal | null,
+  allowRefresh = true,
+): Promise<T> {
   const session = apiSession;
   const accessToken = session?.accessToken;
   let result: T;
   try {
-    result = await request<T>(path, options, accessToken);
+    result = await send(accessToken);
   } catch (error) {
     if (
       !(error instanceof HttpError) ||
       error.status !== 401 ||
-      path === '/users/me/password' ||
+      !allowRefresh ||
       !session ||
       !accessToken ||
       session !== apiSession ||
-      options.signal?.aborted
+      signal?.aborted
     )
       throw error;
     const replacement = await session.refresh(accessToken);
-    if (!replacement || session !== apiSession || options.signal?.aborted) throw error;
-    result = await request<T>(path, options, replacement);
+    if (!replacement || session !== apiSession || signal?.aborted) throw error;
+    result = await send(replacement);
   }
-  if (session !== apiSession || options.signal?.aborted) throw new Error('Request canceled.');
+  if (session !== apiSession || signal?.aborted) throw new Error('Request canceled.');
   return result;
+}
+
+function req<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return withApiSession(
+    (token) => request<T>(path, options, token),
+    options.signal,
+    path !== '/users/me/password',
+  );
 }
 
 export async function listChats(signal?: AbortSignal): Promise<Chat[]> {
@@ -127,9 +139,24 @@ export type Upload = {
   size?: number;
 };
 
-function appendFile(form: FormData, key: string, item: Upload) {
-  if (item.file) form.append(key, item.file, item.name);
-  else form.append(key, { uri: item.uri, name: item.name, type: item.type } as unknown as Blob);
+async function uploadAttachment<T>(path: string, item: Upload): Promise<T> {
+  if (item.file) {
+    const body = new FormData();
+    body.append('file', item.file, item.name);
+    return req<T>(path, { method: 'POST', body });
+  }
+  return withApiSession(async (token) => {
+    const { File, UploadType } = await import('expo-file-system');
+    const result = await new File(item.uri).upload(BASE + path, {
+      httpMethod: 'POST',
+      uploadType: UploadType.MULTIPART,
+      fieldName: 'file',
+      mimeType: item.type,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (result.status < 200 || result.status >= 300) throw new HttpError(result.status);
+    return JSON.parse(result.body) as T;
+  });
 }
 
 export const getAccount = (signal: AbortSignal) => req<ChatUser>('/users/me', { signal });
@@ -137,9 +164,7 @@ export const editAccount = (username: string, full_name: string) =>
   req<ChatUser>('/users/me', { method: 'PUT', body: JSON.stringify({ username, full_name }) });
 
 export function setAvatar(item: Upload) {
-  const body = new FormData();
-  appendFile(body, 'file', item);
-  return req<{ avatar: string }>('/users/me/avatar', { method: 'POST', body });
+  return uploadAttachment<{ avatar: string }>('/users/me/avatar', item);
 }
 
 export const changePassword = (old_password: string, new_password: string) =>
@@ -242,9 +267,7 @@ export async function sendMessage(id: number, text: string, files: Upload[] = []
       });
       continue;
     }
-    const body = new FormData();
-    appendFile(body, 'file', item);
-    const result = await req<{ url: string }>('/chats/upload', { method: 'POST', body });
+    const result = await uploadAttachment<{ url: string }>('/chats/upload', item);
     if (account !== apiSession || !result.url) throw new Error('Upload canceled');
     attachments.push({
       url: result.url,

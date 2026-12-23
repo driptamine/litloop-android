@@ -28,11 +28,11 @@ import { useSession } from './Session';
 import { usePagedList } from './usePagedList';
 
 const tabs = [
-  ['photo', 'Images', 'images-outline'],
-  ['video', 'Videos', 'videocam-outline'],
+  ['photo', 'Photos & videos', 'images-outline'],
   ['track', 'Music', 'musical-notes-outline'],
   ['file', 'Documents', 'document-outline'],
 ] as const;
+const galleryMedia: ('photo' | 'video')[] = ['photo', 'video'];
 
 export function Attachments({
   files,
@@ -51,14 +51,16 @@ export function Attachments({
 }) {
   const { colors } = useAppTheme();
   const { session } = useSession();
-  const [tab, selectTab] = useState<Upload['kind']>('photo');
+  const [tab, selectTab] = useState<(typeof tabs)[number][0]>('photo');
   const [phoneMusic, selectPhoneMusic] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const disabled = sending || busy;
-  const gallery = tab === 'photo' || tab === 'video';
+  const gallery = tab === 'photo';
 
-  async function toggleAsset(asset: Library.Asset, kind: 'photo' | 'video') {
+  async function toggleAsset(asset: Library.Asset) {
     if (disabled) return;
+    const kind = asset.mediaType === 'video' ? 'video' : 'photo';
     if (files.some((file) => file.kind === kind && file.assetId === asset.id)) {
       setFiles(files.filter((file) => file.kind !== kind || file.assetId !== asset.id));
       return;
@@ -89,26 +91,29 @@ export function Attachments({
     }
   }
 
-  async function choose(kind: Upload['kind']) {
+  async function choose(kind: typeof tab) {
     if (disabled) return;
     setBusy(true);
     try {
       let extra: Upload[];
-      if (kind === 'photo' || kind === 'video') {
+      if (kind === 'photo') {
         const result = await Picker.launchImageLibraryAsync({
-          mediaTypes: [kind === 'photo' ? 'images' : 'videos'],
+          mediaTypes: ['images', 'videos'],
           allowsMultipleSelection: true,
         });
         if (result.canceled) return;
-        extra = result.assets.map((asset) => ({
-          kind,
-          uri: asset.uri,
-          name: asset.fileName || (kind === 'photo' ? 'image.jpg' : 'video.mp4'),
-          type: asset.mimeType || (kind === 'photo' ? 'image/jpeg' : 'video/mp4'),
-          file: asset.file,
-          size: asset.fileSize,
-          assetId: asset.assetId ?? undefined,
-        }));
+        extra = result.assets.map((asset) => {
+          const video = asset.type === 'video' || asset.mimeType?.startsWith('video/');
+          return {
+            kind: video ? 'video' : 'photo',
+            uri: asset.uri,
+            name: asset.fileName || (video ? 'video.mp4' : 'image.jpg'),
+            type: asset.mimeType || (video ? 'video/mp4' : 'image/jpeg'),
+            file: asset.file,
+            size: asset.fileSize,
+            assetId: asset.assetId ?? undefined,
+          };
+        });
       } else {
         const result = await Documents.getDocumentAsync({
           type: kind === 'track' ? 'audio/*' : '*/*',
@@ -145,40 +150,57 @@ export function Attachments({
   }
 
   return (
-    <Modal transparent animationType="slide" onRequestClose={close}>
+    <Modal transparent statusBarTranslucent animationType="slide" onRequestClose={close}>
       <KeyboardAvoidingView behavior="padding" style={styles.overlay}>
-        <Pressable
-          accessibilityLabel="Close attachments"
-          disabled={busy}
-          style={{ flex: 1 }}
-          onPress={close}
-        />
+        {!expanded && (
+          <Pressable
+            accessibilityLabel="Close attachments"
+            disabled={busy}
+            style={{ flex: 1 }}
+            onPress={close}
+          />
+        )}
         <SafeAreaView
-          edges={['bottom']}
-          style={[styles.sheet, { height: files.length ? '86%' : '70%', backgroundColor: colors.surface }]}
+          edges={expanded ? ['top', 'bottom'] : ['bottom']}
+          style={[
+            !expanded && styles.sheet,
+            { height: expanded ? '100%' : files.length ? '86%' : '70%', backgroundColor: colors.surface },
+          ]}
         >
           <View style={styles.header}>
             <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
               {tab === 'photo' ? 'Gallery' : tabs.find(([kind]) => kind === tab)?.[1]}
             </Text>
-            {gallery && (
-              <Text
-                accessibilityRole="button"
-                onPress={() => void choose(tab)}
-                style={{ color: colors.accent, fontWeight: '700' }}
-              >
-                {tab === 'photo' ? 'All photos' : 'All videos'}
-              </Text>
-            )}
+            <View style={styles.headerActions}>
+              {gallery && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  onPress={() => void choose('photo')}
+                >
+                  <Text style={{ color: colors.accent, fontWeight: '700' }}>All media</Text>
+                </Pressable>
+              )}
+              {(gallery || expanded) && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={expanded ? 'Close attachments' : 'Expand gallery'}
+                  disabled={disabled}
+                  hitSlop={10}
+                  onPress={expanded ? close : () => setExpanded(true)}
+                >
+                  <Ionicons name={expanded ? 'close' : 'expand-outline'} size={22} color={colors.text} />
+                </Pressable>
+              )}
+            </View>
           </View>
           {gallery ? (
             <GalleryGrid
-              key={tab}
-              kind={tab}
               files={files}
               disabled={disabled}
-              toggle={(asset) => void toggleAsset(asset, tab)}
-              choose={() => void choose(tab)}
+              toggle={(asset) => void toggleAsset(asset)}
+              choose={() => void choose('photo')}
+              onExpand={() => setExpanded(true)}
             />
           ) : tab === 'track' ? (
             <>
@@ -281,11 +303,11 @@ export function Attachments({
 }
 
 type GalleryProps = {
-  kind: 'photo' | 'video';
   files: Upload[];
   disabled: boolean;
   toggle: (asset: Library.Asset) => void;
   choose: () => void;
+  onExpand: () => void;
 };
 
 function monthIndex(timestamp: number) {
@@ -301,7 +323,7 @@ const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'n
 
 function GalleryGrid(props: GalleryProps) {
   const { colors } = useAppTheme();
-  const { kind, choose, disabled } = props;
+  const { choose, disabled } = props;
   const [allowed, setAllowed] = useState(false);
   const [loading, setLoading] = useState(Platform.OS !== 'web');
   const [range, setRange] = useState<{ earliest: number; latest: number }>();
@@ -312,16 +334,16 @@ function GalleryGrid(props: GalleryProps) {
     if (Platform.OS === 'web') return;
     let active = true;
     async function prepare() {
-      const existing = await Library.getPermissionsAsync(false, [kind]);
+      const existing = await Library.getPermissionsAsync(false, galleryMedia);
       const permission =
         existing.granted || !existing.canAskAgain
           ? existing
-          : await Library.requestPermissionsAsync(false, [kind]);
+          : await Library.requestPermissionsAsync(false, galleryMedia);
       if (!active || !permission.granted) return;
       setAllowed(true);
       const [oldest, newest] = await Promise.all([
-        Library.getAssetsAsync({ first: 1, mediaType: kind, sortBy: [['creationTime', true]] }),
-        Library.getAssetsAsync({ first: 1, mediaType: kind, sortBy: [['creationTime', false]] }),
+        Library.getAssetsAsync({ first: 1, mediaType: galleryMedia, sortBy: [['creationTime', true]] }),
+        Library.getAssetsAsync({ first: 1, mediaType: galleryMedia, sortBy: [['creationTime', false]] }),
       ]);
       const from = oldest.assets[0]?.creationTime;
       const to = newest.assets[0]?.creationTime;
@@ -337,17 +359,13 @@ function GalleryGrid(props: GalleryProps) {
     return () => {
       active = false;
     };
-  }, [kind]);
+  }, []);
 
   if (!allowed)
     return loading ? (
       <ListStatus loading failed={false} retry={() => {}} />
     ) : (
-      <PickerButton
-        label={kind === 'photo' ? 'Choose photos' : 'Choose videos'}
-        onPress={choose}
-        disabled={disabled}
-      />
+      <PickerButton label="Choose photos and videos" onPress={choose} disabled={disabled} />
     );
 
   const shown = dragging ?? selected ?? range?.latest;
@@ -391,11 +409,11 @@ function GalleryGrid(props: GalleryProps) {
 }
 
 function GalleryResults({
-  kind,
   files,
   disabled,
   toggle,
   choose,
+  onExpand,
   selectedMonth,
 }: GalleryProps & { selectedMonth?: number }) {
   const { colors } = useAppTheme();
@@ -405,7 +423,7 @@ function GalleryResults({
       const result = await Library.getAssetsAsync({
         first: 45,
         after: page === 1 ? undefined : cursor.current,
-        mediaType: kind,
+        mediaType: galleryMedia,
         sortBy: [['creationTime', false]],
         ...(selectedMonth === undefined
           ? {}
@@ -419,7 +437,7 @@ function GalleryResults({
       cursor.current = result.endCursor;
       return { items: result.assets, next: hasNext ? page + 1 : null };
     },
-    [kind, selectedMonth],
+    [selectedMonth],
   );
   const { items, loading, loadMore, failedPage, retry } = usePagedList(getPage);
 
@@ -428,21 +446,19 @@ function GalleryResults({
       keyboardShouldPersistTaps="handled"
       data={items}
       numColumns={3}
+      onScrollBeginDrag={onExpand}
       onEndReached={loadMore}
       onEndReachedThreshold={0.6}
       keyExtractor={(asset) => asset.id}
       style={{ flex: 1 }}
       ListEmptyComponent={
         !loading && failedPage === null ? (
-          <PickerButton
-            label={kind === 'photo' ? 'Choose photos' : 'Choose videos'}
-            onPress={choose}
-            disabled={disabled}
-          />
+          <PickerButton label="Choose photos and videos" onPress={choose} disabled={disabled} />
         ) : undefined
       }
       ListFooterComponent={<ListStatus loading={loading} failed={failedPage !== null} retry={retry} />}
       renderItem={({ item }) => {
+        const kind = item.mediaType === 'video' ? 'video' : 'photo';
         const checked = files.some((file) => file.kind === kind && file.assetId === item.id);
         return (
           <Pressable
@@ -592,6 +608,7 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0007' },
   sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   musicTabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10 },
   pill: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 },
   categories: { flexGrow: 1, justifyContent: 'space-evenly', padding: 8 },
