@@ -54,6 +54,16 @@ export function AccountMenu() {
                       <ChatAvatar label={name} uri={resolveMediaUrl(account?.avatar)} size={52} round />
                     </Pressable>
                   </Link>
+                  <View style={styles.identity}>
+                    <Text numberOfLines={1} style={styles.name}>
+                      {name}
+                    </Text>
+                    {username && (
+                      <Text numberOfLines={1} style={styles.handle}>
+                        @{username}
+                      </Text>
+                    )}
+                  </View>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Close menu"
@@ -63,14 +73,6 @@ export function AccountMenu() {
                     <Ionicons name="close" size={21} color={colors.text} />
                   </Pressable>
                 </View>
-                <Text numberOfLines={1} style={styles.name}>
-                  {name}
-                </Text>
-                {username && (
-                  <Text numberOfLines={1} style={styles.handle}>
-                    @{username}
-                  </Text>
-                )}
                 <View style={styles.links}>
                   {destinations.map(({ href, label, icon }) => (
                     <Pressable
@@ -140,7 +142,8 @@ const useStyles = themedStyles((colors) =>
       borderColor: colors.border,
     },
     content: { padding: 22, paddingBottom: 12 },
-    top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+    top: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
+    identity: { flex: 1, minWidth: 0 },
     close: {
       width: 44,
       height: 44,
@@ -149,7 +152,7 @@ const useStyles = themedStyles((colors) =>
       borderRadius: 22,
       backgroundColor: colors.surfaceMuted,
     },
-    name: { fontSize: 23, fontWeight: '800', color: colors.text },
+    name: { fontSize: 20, fontWeight: '800', color: colors.text },
     handle: { fontSize: 14, color: colors.secondary, marginTop: 4 },
     links: { marginTop: 22, gap: 2 },
     rowButton: { borderRadius: 12 },
