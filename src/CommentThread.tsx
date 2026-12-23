@@ -272,7 +272,7 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
                 />
               )}
             </View>
-            <View style={styles.rail}>
+            <View pointerEvents="box-none" style={styles.rail}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={isCollapsed ? 'Expand comment' : 'Collapse comment'}
