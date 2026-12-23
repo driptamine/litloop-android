@@ -75,6 +75,9 @@ function RootStack() {
                       <Stack.Screen name="settings" />
                     </Stack.Protected>
                     <Stack.Screen name="post/[id]" />
+                    <Stack.Screen name="meme/[id]" />
+                    <Stack.Screen name="hn/index" />
+                    <Stack.Screen name="hn/[id]" />
                     <Stack.Screen name="comments/[id]" />
                     <Stack.Screen name="bookmarks" />
                   </Stack>

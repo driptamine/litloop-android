@@ -55,7 +55,20 @@ export function PostCard({
             </Pressable>
           </Link>
         ) : (
-          <Text style={styles.username}>Unknown author</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.username}>
+              {post.reddit?.subreddit
+                ? `r/${post.reddit.subreddit}`
+                : post.reddit
+                  ? 'Reddit'
+                  : 'Unknown author'}
+            </Text>
+            {post.reddit?.author ? (
+              <Text numberOfLines={1} style={styles.meta}>
+                u/{post.reddit.author}
+              </Text>
+            ) : null}
+          </View>
         )}
         {Number.isFinite(timestamp) ? <Text style={styles.meta}>{postDate.format(timestamp)}</Text> : null}
         {!detail && (
@@ -84,7 +97,12 @@ export function PostCard({
               )}
             />
           ) : (
-            <MediaPreview key={item.id} item={item} onOpen={() => onMedia(item)} />
+            <MediaPreview
+              key={item.id}
+              item={item}
+              onOpen={() => onMedia(item)}
+              contain={detail && !!post.reddit}
+            />
           ),
         )}
       {tracks.length > 0 && (

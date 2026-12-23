@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -42,7 +41,6 @@ export default function FypScreen() {
   const refreshedAt = useRef(0);
   const [hasNext, setHasNext] = useState(false);
   const [error, setError] = useState('');
-  const [openError, setOpenError] = useState('');
   const loadingPage = useRef(true);
   const source = useRef<MovieSource>('popular');
   const { width } = useWindowDimensions();
@@ -90,7 +88,7 @@ export default function FypScreen() {
 
   const groups = useMemo(() => {
     const movieTiles: Tile[] = movies.map((movie) => ({ key: `movie-${movie.id}`, kind: 'movie', movie }));
-    const memeTiles: Tile[] = memes.map((meme, index) => ({ key: `meme-${index}`, kind: 'meme', meme }));
+    const memeTiles: Tile[] = memes.map((meme) => ({ key: `meme-${meme.id}`, kind: 'meme', meme }));
     const groups: Tile[][] = [];
     let movieIndex = 0;
     let memeIndex = 0;
@@ -118,10 +116,7 @@ export default function FypScreen() {
       router.push({ pathname: '/movies/[movieId]', params: { movieId: String(tile.movie.id) } });
       return;
     }
-    const url = resolveMediaUrl(tile.meme.postLink) ?? resolveMediaUrl(tile.meme.url);
-    if (!url) return;
-    setOpenError('');
-    Linking.openURL(url).catch(() => setOpenError('Could not open the post.'));
+    router.push({ pathname: '/meme/[id]', params: { id: String(tile.meme.id) } });
   }
 
   const refresh = useCallback(() => {
@@ -159,13 +154,6 @@ export default function FypScreen() {
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <FlatList
         data={groups}
-        ListHeaderComponent={
-          openError ? (
-            <Text accessibilityRole="alert" style={styles.status}>
-              {openError}
-            </Text>
-          ) : undefined
-        }
         refreshing={refreshing}
         onRefresh={refresh}
         progressViewOffset={feedHeaderHeight}

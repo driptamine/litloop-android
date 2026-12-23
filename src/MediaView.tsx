@@ -55,10 +55,12 @@ export function MediaPreview({
   item,
   onOpen,
   style,
+  contain = false,
 }: {
   item: MediaItem;
   onOpen: () => void;
   style?: StyleProp<ViewStyle>;
+  contain?: boolean;
 }) {
   const { colors } = useAppTheme();
   const styles = useStyles();
@@ -72,7 +74,7 @@ export function MediaPreview({
       style={[photo ? styles.photo : styles.mediaRow, style]}
     >
       {photo ? (
-        <MediaImage sources={item.sources} style={styles.fill} />
+        <MediaImage sources={item.sources} style={styles.fill} contain={contain} />
       ) : (
         <>
           <View style={styles.mediaIcon}>

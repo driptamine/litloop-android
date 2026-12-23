@@ -7,7 +7,13 @@ import { themedStyles, useAppTheme } from './AppTheme';
 import { ChatAvatar } from './ChatAvatar';
 import { useSession } from './Session';
 
-type ThreadRow = { row: Comment; depth: number; count: number };
+type TreeEntry = { row: Comment; depth: number; continuing: number[]; hasNextSibling: boolean };
+type ThreadRow = TreeEntry & { count: number };
+const indentWidth = 22;
+const maxIndent = 6;
+const avatarSize = 32;
+const rowPadding = 6;
+const lineX = (depth: number) => depth * indentWidth + avatarSize / 2;
 type Vote = -1 | 0 | 1;
 
 function flatten(rows: Comment[], hiddenReplies: Set<number>, collapsed: Set<number>) {
@@ -22,7 +28,9 @@ function flatten(rows: Comment[], hiddenReplies: Set<number>, collapsed: Set<num
     children.set(parent, siblings);
   }
   const result: ThreadRow[] = [];
-  const stack = (children.get(0) ?? []).map((row) => ({ row, depth: 0 })).reverse();
+  const stack: TreeEntry[] = (children.get(0) ?? [])
+    .map((row) => ({ row, depth: 0, continuing: [], hasNextSibling: false }))
+    .reverse();
   const visited = new Set<number>();
   while (stack.length) {
     const item = stack.pop()!;
@@ -31,7 +39,16 @@ function flatten(rows: Comment[], hiddenReplies: Set<number>, collapsed: Set<num
     const replies = children.get(item.row.id) ?? [];
     result.push({ ...item, count: replies.length });
     if (!hiddenReplies.has(item.row.id) && !collapsed.has(item.row.id)) {
-      for (let i = replies.length - 1; i >= 0; i--) stack.push({ row: replies[i], depth: item.depth + 1 });
+      const continuing =
+        item.depth > 0 && item.hasNextSibling ? [...item.continuing, item.depth - 1] : item.continuing;
+      for (let i = replies.length - 1; i >= 0; i--) {
+        stack.push({
+          row: replies[i],
+          depth: item.depth + 1,
+          continuing,
+          hasNextSibling: i < replies.length - 1,
+        });
+      }
     }
   }
   return result;
@@ -192,15 +209,32 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
           <ActivityIndicator color={colors.accent} style={styles.empty} />
         )
       }
-      renderItem={({ item: { row, depth, count } }) => {
+      renderItem={({ item: { row, depth, count, continuing, hasNextSibling } }) => {
         const name = row.username || 'Anonymous';
         const isCollapsed = collapsed.has(row.id);
         const repliesVisible = !hiddenReplies.has(row.id);
         const vote = votes[row.id] ?? 0;
-        const indent = Math.min(depth, 7) * 14;
+        const level = Math.min(depth, maxIndent);
+        const indent = level * indentWidth;
+        const parentRail = level - 1;
         return (
-          <View style={[styles.comment, { marginLeft: indent }]}>
-            {depth > 0 && <View style={styles.branch} />}
+          <View style={[styles.comment, { paddingLeft: indent }]}>
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              {continuing
+                .filter((rail) => rail < parentRail)
+                .map((rail) => (
+                  <View key={rail} style={[styles.stem, { left: lineX(rail) }]} />
+                ))}
+              {parentRail >= 0 && (
+                <>
+                  {hasNextSibling && <View style={[styles.stem, { left: lineX(parentRail) }]} />}
+                  <View style={[styles.branch, { left: lineX(parentRail) }]} />
+                </>
+              )}
+              {count > 0 && !isCollapsed && repliesVisible && (
+                <View style={[styles.stem, { left: lineX(level), top: rowPadding + avatarSize }]} />
+              )}
+            </View>
             <View style={styles.rail}>
               <Pressable
                 accessibilityRole="button"
@@ -216,7 +250,6 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
                   <ChatAvatar label={name} uri={resolveMediaUrl(row.avatar)} round size={32} />
                 )}
               </Pressable>
-              {!isCollapsed && count > 0 && <View style={styles.line} />}
             </View>
             {isCollapsed ? (
               <Pressable
@@ -325,18 +358,23 @@ const useStyles = themedStyles((colors) =>
     send: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 18, backgroundColor: colors.action },
     sendText: { color: colors.onAction, fontWeight: '700' },
     empty: { padding: 12, color: colors.secondary },
-    comment: { flexDirection: 'row', gap: 9, paddingVertical: 6, position: 'relative' },
+    comment: { flexDirection: 'row', gap: 9, paddingVertical: rowPadding, position: 'relative' },
     rail: { width: 32, alignItems: 'center', gap: 3 },
-    line: { width: 1, backgroundColor: colors.border, flex: 1 },
+    stem: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      width: 1,
+      backgroundColor: colors.border,
+    },
     branch: {
       position: 'absolute',
-      left: -8,
       top: 0,
-      width: 12,
-      height: 22,
+      width: indentWidth,
+      height: rowPadding + avatarSize / 2,
       borderLeftWidth: 1,
       borderBottomWidth: 1,
-      borderBottomLeftRadius: 7,
+      borderBottomLeftRadius: 8,
       borderColor: colors.border,
     },
     toggle: {

@@ -294,7 +294,7 @@ export type FypMovie = {
   description?: string | null;
 };
 
-export type FypMeme = { title: string; url: string; postLink?: string };
+export type FypMeme = { id: number; title: string; url: string };
 export type MovieSource = 'popular' | 'catalog';
 
 type MoviePage = { items: FypMovie[]; hasNext: boolean; source: MovieSource };
@@ -339,7 +339,8 @@ export async function getFypMovies(
 
 export async function getFypMemes(signal: AbortSignal): Promise<FypMeme[]> {
   const data = await req<{ memes: FypMeme[] } | FypMeme[]>('/memes', { signal });
-  return Array.isArray(data) ? data : data.memes;
+  const items = Array.isArray(data) ? data : data.memes;
+  return items.filter((item) => Number.isSafeInteger(item.id) && item.id > 0 && typeof item.url === 'string');
 }
 
 export const getMovie = (id: number, signal: AbortSignal) => req<FypMovie>(`/movies/${id}`, { signal });
@@ -525,6 +526,13 @@ export const reply = (id: number, text: string, parent_comment_id?: number) =>
     body: JSON.stringify({ text, parent_comment_id }),
   });
 export const getPost = (id: number, signal: AbortSignal) => req<Post>(`/posts/${id}`, { signal });
+
+export const getMemePost = (id: number, signal: AbortSignal) => req<Post>(`/memes/${id}/post`, { signal });
+export const countPostView = (id: number) =>
+  req('/posts/impressions/batch', {
+    method: 'POST',
+    body: JSON.stringify({ post_ids: [id] }),
+  });
 
 export const getTracks = (query: string, page: number, signal: AbortSignal) =>
   req<{ tracks: { id: string; pk: number }[]; next: number | null }>(

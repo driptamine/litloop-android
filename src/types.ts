@@ -62,4 +62,5 @@ export type Post = {
   dislikes_count?: number;
   views_count?: number;
   impressions_count?: number;
+  reddit?: { author?: string; subreddit?: string };
 };
