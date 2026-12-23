@@ -1,5 +1,5 @@
 import { TurboModuleRegistry } from 'react-native';
-import { oauthExchange } from './api';
+import { HttpError, oauthExchange } from './api';
 
 const GOOGLE_WEB_CLIENT_ID = '570066117191-b0ob663u6klf2a7v80381h570jsagkqe.apps.googleusercontent.com';
 let configured = false;
@@ -9,17 +9,59 @@ export async function chooseGoogleAccount() {
     throw new Error('Google sign-in needs the latest LitLoop Android APK.');
   }
 
-  const { GoogleOneTapSignIn, isCancelledResponse, isSuccessResponse } = await import('react-native-nitro-google-signin');
+  const {
+    GoogleOneTapSignIn,
+    isCancelledResponse,
+    isSuccessResponse,
+    isNoSavedCredentialFoundResponse,
+    isErrorWithCode,
+    statusCodes,
+  } = await import('react-native-nitro-google-signin');
   if (!configured) {
     GoogleOneTapSignIn.configure({ webClientId: GOOGLE_WEB_CLIENT_ID });
     configured = true;
   }
 
-  await GoogleOneTapSignIn.checkPlayServices();
-  const response = await GoogleOneTapSignIn.presentExplicitSignIn();
-  if (isCancelledResponse(response)) return null;
-  if (!isSuccessResponse(response) || !response.data.idToken) {
-    throw new Error('Google did not return an ID token.');
+  let token: string;
+  try {
+    await GoogleOneTapSignIn.checkPlayServices();
+    // Ask Credential Manager for all device accounts, including first-time users.
+    let response = await GoogleOneTapSignIn.createAccount();
+    if (isNoSavedCredentialFoundResponse(response)) {
+      response = await GoogleOneTapSignIn.presentExplicitSignIn();
+    }
+    if (isCancelledResponse(response)) return null;
+    if (!isSuccessResponse(response) || !response.data.idToken) {
+      throw new Error(
+        'No Google account was returned. Add a Google account in Android settings and try again.',
+      );
+    }
+    token = response.data.idToken;
+  } catch (error) {
+    if (isErrorWithCode(error)) {
+      if (error.code === statusCodes.SIGN_IN_CANCELLED) return null;
+      if (error.code === statusCodes.DEVELOPER_ERROR) {
+        throw new Error(
+          'Google could not verify this installation. Use LitLoop signed with the original release certificate.',
+        );
+      }
+      if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+        throw new Error('Update Google Play services and try again.');
+      }
+    }
+    throw error;
   }
-  return oauthExchange(response.data.idToken);
+
+  try {
+    return await oauthExchange(token);
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw new Error(
+        error.status === 403
+          ? 'This LitLoop account is inactive.'
+          : 'LitLoop could not complete Google sign-in. Try again. (HTTP ' + error.status + ')',
+      );
+    }
+    throw error;
+  }
 }

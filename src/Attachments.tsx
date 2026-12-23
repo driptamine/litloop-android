@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getProfileTracks, type Upload } from './api';
 import { useAppTheme } from './AppTheme';
+import { PhoneMusic } from './PhoneMusic';
 import { readMedia } from './media';
 import { clock } from './Music';
 import { useSession } from './Session';
@@ -201,11 +202,15 @@ export function Attachments({
                 ))}
               </View>
               {phoneMusic ? (
-                <PickerButton
-                  label="Choose audio files"
-                  onPress={() => void choose('track')}
-                  disabled={disabled}
-                />
+                Platform.OS === 'android' ? (
+                  <PhoneMusic files={files} setFiles={setFiles} disabled={disabled} />
+                ) : (
+                  <PickerButton
+                    label="Choose audio files"
+                    onPress={() => void choose('track')}
+                    disabled={disabled}
+                  />
+                )
               ) : session?.account.username ? (
                 <MyTracks
                   key={session.account.id}
@@ -520,7 +525,7 @@ export function PendingFiles({
         <Pressable
           key={index}
           disabled={disabled}
-          accessibilityLabel={'Remove ' + item.name}
+          accessibilityLabel={'Remove ' + (item.title ?? item.name)}
           onPress={() => setFiles(files.filter((_, i) => i !== index))}
           style={{
             backgroundColor: colors.accentSoft,
@@ -536,7 +541,7 @@ export function PendingFiles({
             <Image source={{ uri: item.uri }} style={{ width: 36, height: 36, borderRadius: 6 }} />
           )}
           <Text numberOfLines={1} style={{ maxWidth: 124, color: colors.text }}>
-            {item.name}
+            {item.title ?? item.name}
           </Text>
           <Ionicons name="close" color={colors.accent} size={18} />
         </Pressable>

@@ -1,0 +1,148 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { requireOptionalNativeModule } from 'expo';
+import * as Library from 'expo-media-library/legacy';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { Upload } from './api';
+import { useAppTheme } from './AppTheme';
+import { clock } from './Music';
+import { usePagedList } from './usePagedList';
+
+type PhoneTrack = {
+  id: string;
+  uri: string;
+  filename: string;
+  title: string;
+  artist?: string;
+  duration: number;
+  mimeType: string;
+  size: number;
+};
+
+const music = requireOptionalNativeModule<{
+  page(offset: number): Promise<{ items: PhoneTrack[]; nextOffset: number | null }>;
+}>('LitLoopPhoneMusic');
+
+export function PhoneMusic({
+  files,
+  setFiles,
+  disabled,
+}: {
+  files: Upload[];
+  setFiles: (files: Upload[]) => void;
+  disabled: boolean;
+}) {
+  const { colors } = useAppTheme();
+  const offset = useRef(0);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const getPage = useCallback(async (page: number, signal: AbortSignal) => {
+    if (!music) throw new Error('The phone library is unavailable.');
+    if (page === 1) {
+      offset.current = 0;
+      const before = await Library.getPermissionsAsync(false, ['audio']);
+      const permission =
+        before.granted || !before.canAskAgain
+          ? before
+          : await Library.requestPermissionsAsync(false, ['audio']);
+      if (!signal.aborted) setPermissionDenied(!permission.granted);
+      if (!permission.granted || signal.aborted) return { items: [], next: null };
+    }
+    const result = await music.page(offset.current);
+    if (!signal.aborted && result.nextOffset !== null) offset.current = result.nextOffset;
+    return { items: result.items, next: result.nextOffset === null ? null : page + 1 };
+  }, []);
+  const { items, loading, refreshing, failedPage, refresh, retry, loadMore } = usePagedList(getPage);
+
+  return (
+    <FlatList
+      style={{ flex: 1 }}
+      data={items}
+      refreshing={refreshing}
+      onRefresh={refresh}
+      onEndReached={loadMore}
+      onEndReachedThreshold={0.55}
+      keyExtractor={({ id }) => id}
+      ListEmptyComponent={
+        !loading && failedPage === null ? (
+          permissionDenied ? (
+            <Text
+              accessibilityRole="button"
+              onPress={() => void Linking.openSettings()}
+              style={[styles.message, { color: colors.accent }]}
+            >
+              Allow music access in Android settings, then pull down to refresh.
+            </Text>
+          ) : (
+            <Text style={[styles.message, { color: colors.secondary }]}>No music found on this phone.</Text>
+          )
+        ) : undefined
+      }
+      ListFooterComponent={
+        loading && !refreshing ? (
+          <ActivityIndicator color={colors.accent} />
+        ) : failedPage !== null ? (
+          <Text accessibilityRole="button" onPress={retry} style={[styles.message, { color: colors.accent }]}>
+            Could not load music. Tap to retry.
+          </Text>
+        ) : undefined
+      }
+      renderItem={({ item }) => {
+        const selected = files.some((file) => file.uri === item.uri);
+        return (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: selected }}
+            disabled={disabled}
+            onPress={() =>
+              setFiles(
+                selected
+                  ? files.filter((file) => file.uri !== item.uri)
+                  : [
+                      ...files,
+                      {
+                        kind: 'track',
+                        uri: item.uri,
+                        name: item.filename,
+                        title: item.title,
+                        artist: item.artist,
+                        duration: item.duration,
+                        type: item.mimeType,
+                        size: item.size,
+                      },
+                    ],
+              )
+            }
+            style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}
+          >
+            <Ionicons name="musical-note-outline" color={colors.accent} size={22} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>
+                {item.title}
+              </Text>
+              <Text numberOfLines={1} style={{ color: colors.secondary }}>
+                {item.artist || 'Unknown artist'} · {clock(item.duration)}
+              </Text>
+            </View>
+            <Ionicons
+              name={selected ? 'checkmark-circle' : 'add-circle-outline'}
+              color={colors.accent}
+              size={24}
+            />
+          </Pressable>
+        );
+      }}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  track: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minHeight: 56,
+    gap: 12,
+  },
+  message: { padding: 16 },
+});

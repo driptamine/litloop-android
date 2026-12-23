@@ -121,6 +121,9 @@ export type Upload = {
   file?: File;
   assetId?: string;
   trackId?: number;
+  title?: string;
+  artist?: string;
+  duration?: number;
   size?: number;
 };
 
@@ -184,8 +187,10 @@ async function uploadMedia(item: Upload, session: ApiSession) {
     upload_id,
     key,
     parts: etag ? [{ PartNumber: 1, ETag: etag }] : [],
-    name: item.name,
-    title: item.name,
+    name: item.kind === 'track' ? item.title?.trim() || item.name.replace(/\.[^.]+$/, '') : item.name,
+    title: item.title?.trim() || item.name,
+    artist: item.artist,
+    duration: item.duration,
   });
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid attachment');
   uploaded.set(item, { session, id });
@@ -216,19 +221,38 @@ export async function sendMessage(id: number, text: string, files: Upload[] = []
   for (const item of files) {
     if (account !== apiSession) throw new Error('Account changed');
     if (item.kind === 'track' && item.trackId) {
-      const track = await req<{ r2_url?: string; url?: string; gcs_url?: string; s3_url?: string }>(
-        `/tracks/${item.trackId}`,
-      );
+      const track = await req<{
+        r2_url?: string;
+        url?: string;
+        gcs_url?: string;
+        s3_url?: string;
+        name?: string;
+        artists?: { name?: string }[];
+      }>(`/tracks/${item.trackId}`);
       const url = resolveMediaUrl(track.r2_url || track.url || track.gcs_url || track.s3_url);
       if (!url) throw new Error('This track is unavailable.');
-      attachments.push({ url, type: item.kind, name: item.name });
+      attachments.push({
+        url,
+        type: item.kind,
+        name: track.name || item.name,
+        artist: track.artists
+          ?.map((artist) => artist.name)
+          .filter(Boolean)
+          .join(', '),
+      });
       continue;
     }
     const body = new FormData();
     appendFile(body, 'file', item);
     const result = await req<{ url: string }>('/chats/upload', { method: 'POST', body });
     if (account !== apiSession || !result.url) throw new Error('Upload canceled');
-    attachments.push({ url: result.url, type: item.kind, name: item.name });
+    attachments.push({
+      url: result.url,
+      type: item.kind,
+      name: item.title || item.name,
+      artist: item.artist,
+      duration: item.duration,
+    });
   }
   if (account !== apiSession) throw new Error('Account changed');
   const response = await req<{ message: Message }>(`/chats/${id}/send`, {

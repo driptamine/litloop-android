@@ -53,7 +53,8 @@
         {
           "granularPermissions": [
             "photo",
-            "video"
+            "video",
+            "audio"
           ]
         }
       ],
