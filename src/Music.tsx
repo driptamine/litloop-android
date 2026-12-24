@@ -96,7 +96,7 @@ function toggle(player: AudioPlayer) {
   player.play();
 }
 
-function Timeline({ player, aligned = false }: { player: AudioPlayer; aligned?: boolean }) {
+export function Timeline({ player, aligned = false }: { player: AudioPlayer; aligned?: boolean }) {
   const { colors } = useAppTheme();
   const { currentTime, duration } = useAudioPlayerStatus(player);
   const [drag, setDrag] = useState<{ start: number; time: number }>();
