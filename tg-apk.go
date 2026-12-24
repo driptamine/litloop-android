@@ -30,6 +30,9 @@ var github = &http.Client{Timeout: 7 * time.Minute}
 var githubToken string
 
 type workflowRun struct {
+	Name       string    `json:"name"`
+	Title      string    `json:"display_title"`
+	URL        string    `json:"html_url"`
 	ID         int64     `json:"id"`
 	Attempt    int       `json:"run_attempt"`
 	SHA        string    `json:"head_sha"`
@@ -268,7 +271,19 @@ func watchBuild(ctx context.Context, run workflowRun) error {
 	}
 	info, _ := os.Stdout.Stat()
 	terminal := info != nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb"
-	step, lines := run.Status, "—"
+	name := run.Name
+	if name == "" {
+		name = "Android APK"
+	}
+	if run.Title != "" && run.Title != name {
+		name += " · " + run.Title
+	}
+	link := run.URL
+	if link == "" {
+		link = fmt.Sprintf("https://github.com/driptamine/litloop-android/actions/runs/%d", run.ID)
+	}
+	fmt.Printf("%s #%d\n%s\n", name, run.Number, link)
+	step, lines := run.Status, "0"
 	nextPoll := time.Time{}
 	for {
 		if !time.Now().Before(nextPoll) {
@@ -285,8 +300,12 @@ func watchBuild(ctx context.Context, run workflowRun) error {
 			if run.Status != "completed" {
 				step = buildStep(poll, run)
 			}
-			if step == "Assemble release APK" || lines != "—" || run.Status == "completed" {
-				lines = gradleLines(poll, run)
+			if count := gradleLines(poll, run); count != "—" {
+				lines = count
+			} else if step == "Assemble release APK" && lines == "0" {
+				lines = "waiting for first update"
+			} else if run.Status == "completed" && (lines == "0" || lines == "waiting for first update") {
+				lines = "unavailable"
 			}
 			cancel()
 			nextPoll = time.Now().Add(30 * time.Second)
