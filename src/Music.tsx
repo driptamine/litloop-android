@@ -91,7 +91,7 @@ export function BottomMiniPlayer() {
   const { session } = useSession();
   const path = usePathname();
   const music = useContext(Music);
-  if (!music?.track || (session && (path === '/chat' || path.startsWith('/chat/')))) return null;
+  if (!music?.track || (session && path.startsWith('/chat/'))) return null;
   return <NowPlaying key={music.track.id} track={music.track} player={music.player} close={music.close} />;
 }
 

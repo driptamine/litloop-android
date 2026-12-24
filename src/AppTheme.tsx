@@ -8,12 +8,12 @@ const preferenceKey = 'litsearch-theme';
 function readMode(): ThemeMode {
   try {
     if (Platform.OS === 'web') {
-      return localStorage.getItem(preferenceKey) === 'dark' ? 'dark' : 'light';
+      return localStorage.getItem(preferenceKey) === 'light' ? 'light' : 'dark';
     }
     const file = new File(Paths.document, `${preferenceKey}.txt`);
-    return file.exists && file.textSync() === 'dark' ? 'dark' : 'light';
+    return file.exists && file.textSync() === 'light' ? 'light' : 'dark';
   } catch {
-    return 'light';
+    return 'dark';
   }
 }
 

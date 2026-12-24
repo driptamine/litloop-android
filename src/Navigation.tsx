@@ -33,6 +33,10 @@ export function Navigation() {
         marginHorizontal: 14,
         marginVertical: 5,
         padding: 4,
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+        borderWidth: 1,
+        borderRadius: 32,
       }}
     >
       {tabs.map(([url, title, icon]) => {

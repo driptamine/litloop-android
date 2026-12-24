@@ -11,6 +11,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import type { Upload } from './api';
@@ -32,17 +33,19 @@ type PhoneTrack = {
 };
 
 const music = requireOptionalNativeModule<{
-  page(offset: number): Promise<{ items: PhoneTrack[]; nextOffset: number | null }>;
+  page(offset: number, query: string): Promise<{ items: PhoneTrack[]; nextOffset: number | null }>;
 }>('LitLoopPhoneMusic');
 
 export function PhoneMusic({
   files,
   setFiles,
   disabled,
+  onUpload,
 }: {
   files: Upload[];
   setFiles: (files: Upload[]) => void;
   disabled: boolean;
+  onUpload?: (file: Upload) => void;
 }) {
   const { colors } = useAppTheme();
   const { busy: callActive } = useCalls();
@@ -50,24 +53,33 @@ export function PhoneMusic({
   const player = useAudioPlayer(null, { updateInterval: 150 });
   const status = useAudioPlayerStatus(player);
   const [preview, setPreview] = useState<PhoneTrack>();
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const offset = useRef(0);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const getPage = useCallback(async (page: number, signal: AbortSignal) => {
-    if (!music) throw new Error('The phone library is unavailable.');
-    if (page === 1) {
-      offset.current = 0;
-      const before = await Library.getPermissionsAsync(false, ['audio']);
-      const permission =
-        before.granted || !before.canAskAgain
-          ? before
-          : await Library.requestPermissionsAsync(false, ['audio']);
-      if (!signal.aborted) setPermissionDenied(!permission.granted);
-      if (!permission.granted || signal.aborted) return { items: [], next: null };
-    }
-    const result = await music.page(offset.current);
-    if (!signal.aborted && result.nextOffset !== null) offset.current = result.nextOffset;
-    return { items: result.items, next: result.nextOffset === null ? null : page + 1 };
-  }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const getPage = useCallback(
+    async (page: number, signal: AbortSignal) => {
+      if (!music) throw new Error('The phone library is unavailable.');
+      if (page === 1) {
+        offset.current = 0;
+        const before = await Library.getPermissionsAsync(false, ['audio']);
+        const permission =
+          before.granted || !before.canAskAgain
+            ? before
+            : await Library.requestPermissionsAsync(false, ['audio']);
+        if (!signal.aborted) setPermissionDenied(!permission.granted);
+        if (!permission.granted || signal.aborted) return { items: [], next: null };
+      }
+      const result = await music.page(offset.current, query);
+      if (!signal.aborted && result.nextOffset !== null) offset.current = result.nextOffset;
+      return { items: result.items, next: result.nextOffset === null ? null : page + 1 };
+    },
+    [query],
+  );
   const { items, loading, refreshing, failedPage, refresh, retry, loadMore } = usePagedList(getPage);
 
   useEffect(() => {
@@ -96,10 +108,21 @@ export function PhoneMusic({
 
   return (
     <>
+      <TextInput
+        accessibilityLabel="Search phone tracks"
+        placeholder="Search phone tracks"
+        placeholderTextColor={colors.secondary}
+        value={search}
+        onChangeText={setSearch}
+        returnKeyType="search"
+        style={[styles.search, { color: colors.text, backgroundColor: colors.surfaceMuted }]}
+      />
+      {!query && <Text style={[styles.recent, { color: colors.secondary }]}>Recent</Text>}
       <FlatList
         style={{ flex: 1 }}
         data={items}
         refreshing={refreshing}
+        keyboardShouldPersistTaps="handled"
         onRefresh={refresh}
         onEndReached={loadMore}
         onEndReachedThreshold={0.55}
@@ -115,7 +138,9 @@ export function PhoneMusic({
                 Allow music access in Android settings, then pull down to refresh.
               </Text>
             ) : (
-              <Text style={[styles.message, { color: colors.secondary }]}>No music found on this phone.</Text>
+              <Text style={[styles.message, { color: colors.secondary }]}>
+                {query ? 'No matching tracks.' : 'No music found on this phone.'}
+              </Text>
             )
           ) : undefined
         }
@@ -133,6 +158,16 @@ export function PhoneMusic({
           ) : undefined
         }
         renderItem={({ item }) => {
+          const file: Upload = {
+            kind: 'track',
+            uri: item.uri,
+            name: item.filename,
+            title: item.title,
+            artist: item.artist,
+            duration: item.duration,
+            type: item.mimeType,
+            size: item.size,
+          };
           const selected = files.some((file) => file.uri === item.uri);
           const playing = preview?.uri === item.uri && status.playing;
           return (
@@ -155,33 +190,21 @@ export function PhoneMusic({
                 </View>
               </Pressable>
               <Pressable
-                accessibilityRole="checkbox"
-                accessibilityLabel={`Attach ${item.title}`}
-                accessibilityState={{ checked: selected }}
+                accessibilityRole={onUpload ? 'button' : 'checkbox'}
+                accessibilityLabel={`${onUpload ? 'Upload' : 'Attach'} ${item.title}`}
+                accessibilityState={onUpload ? undefined : { checked: selected }}
                 disabled={disabled}
-                onPress={() =>
-                  setFiles(
-                    selected
-                      ? files.filter((file) => file.uri !== item.uri)
-                      : [
-                          ...files,
-                          {
-                            kind: 'track',
-                            uri: item.uri,
-                            name: item.filename,
-                            title: item.title,
-                            artist: item.artist,
-                            duration: item.duration,
-                            type: item.mimeType,
-                            size: item.size,
-                          },
-                        ],
-                  )
-                }
+                onPress={() => {
+                  if (onUpload) onUpload(file);
+                  else
+                    setFiles(selected ? files.filter((entry) => entry.uri !== item.uri) : [...files, file]);
+                }}
                 style={styles.attachButton}
               >
                 <Ionicons
-                  name={selected ? 'checkmark-circle' : 'add-circle-outline'}
+                  name={
+                    onUpload ? 'cloud-upload-outline' : selected ? 'checkmark-circle' : 'add-circle-outline'
+                  }
                   color={colors.accent}
                   size={24}
                 />
@@ -223,6 +246,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   message: { padding: 16 },
+  search: { marginHorizontal: 16, marginVertical: 4, borderRadius: 12, paddingHorizontal: 12, minHeight: 42 },
+  recent: { marginHorizontal: 16, marginTop: 3, fontWeight: '600' },
   previewButton: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   attachButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   previewPanel: {

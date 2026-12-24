@@ -16,10 +16,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getProfileTracks, type Upload } from './api';
+import { getProfileTracks, uploadLibraryTrack, type Upload } from './api';
 import { useAppTheme } from './AppTheme';
 import { PhoneMusic } from './PhoneMusic';
 import { readMedia } from './media';
@@ -53,6 +54,8 @@ export function Attachments({
   const { session } = useSession();
   const [tab, selectTab] = useState<(typeof tabs)[number][0]>('photo');
   const [phoneMusic, selectPhoneMusic] = useState(false);
+  const [libraryUpload, setLibraryUpload] = useState(false);
+  const uploadingTrack = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const disabled = sending || busy;
@@ -91,7 +94,23 @@ export function Attachments({
     }
   }
 
-  async function choose(kind: typeof tab) {
+  async function savePhoneTrack(file: Upload) {
+    if (disabled || uploadingTrack.current) return;
+    uploadingTrack.current = true;
+    setBusy(true);
+    try {
+      await uploadLibraryTrack(file);
+      setLibraryUpload(false);
+      selectPhoneMusic(false);
+    } catch {
+      Alert.alert('Could not upload the track. Try again.');
+    } finally {
+      uploadingTrack.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function choose(kind: typeof tab, saveToLibrary = false) {
     if (disabled) return;
     setBusy(true);
     try {
@@ -117,7 +136,7 @@ export function Attachments({
       } else {
         const result = await Documents.getDocumentAsync({
           type: kind === 'track' ? 'audio/*' : '*/*',
-          multiple: true,
+          multiple: !saveToLibrary,
           copyToCacheDirectory: true,
           base64: false,
         });
@@ -131,6 +150,12 @@ export function Attachments({
           size: asset.size,
         }));
       }
+      if (saveToLibrary) {
+        if (extra[0]) await uploadLibraryTrack(extra[0]);
+        setLibraryUpload(false);
+        selectPhoneMusic(false);
+        return;
+      }
       setFiles([
         ...files,
         ...extra.filter(
@@ -143,7 +168,11 @@ export function Attachments({
         ),
       ]);
     } catch {
-      Alert.alert('Could not open the selected files. Try the system picker.');
+      Alert.alert(
+        saveToLibrary
+          ? 'Could not upload the track. Try again.'
+          : 'Could not open the selected files. Try the system picker.',
+      );
     } finally {
       setBusy(false);
     }
@@ -217,7 +246,10 @@ export function Attachments({
                     accessibilityRole="tab"
                     accessibilityState={{ selected: phoneMusic === Boolean(index) }}
                     disabled={disabled}
-                    onPress={() => selectPhoneMusic(Boolean(index))}
+                    onPress={() => {
+                      setLibraryUpload(false);
+                      selectPhoneMusic(Boolean(index));
+                    }}
                     style={[
                       styles.pill,
                       {
@@ -230,13 +262,38 @@ export function Attachments({
                   </Pressable>
                 ))}
               </View>
+              {!phoneMusic && session && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  onPress={() => {
+                    setLibraryUpload(true);
+                    selectPhoneMusic(true);
+                    if (Platform.OS !== 'android') void choose('track', true);
+                  }}
+                  style={styles.uploadMusic}
+                >
+                  <Ionicons name="cloud-upload-outline" size={21} color={colors.accent} />
+                  <Text style={{ color: colors.accent, fontWeight: '700' }}>Upload from phone</Text>
+                </Pressable>
+              )}
+              {phoneMusic && libraryUpload && (
+                <Text style={[styles.uploadMusic, { color: colors.secondary }]}>
+                  {busy ? 'Uploading track…' : 'Choose a track to upload to My music.'}
+                </Text>
+              )}
               {phoneMusic ? (
                 Platform.OS === 'android' ? (
-                  <PhoneMusic files={files} setFiles={setFiles} disabled={disabled} />
+                  <PhoneMusic
+                    files={files}
+                    setFiles={setFiles}
+                    disabled={disabled}
+                    onUpload={libraryUpload ? (item) => void savePhoneTrack(item) : undefined}
+                  />
                 ) : (
                   <PickerButton
                     label="Choose audio files"
-                    onPress={() => void choose('track')}
+                    onPress={() => void choose('track', libraryUpload)}
                     disabled={disabled}
                   />
                 )
@@ -511,73 +568,99 @@ function MyTracks({
   toggle: (item: Upload) => void;
 }) {
   const { colors } = useAppTheme();
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim().toLowerCase()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
   const getPage = useCallback(
     async (page: number, signal: AbortSignal) => {
-      const result = await getProfileTracks(username, page, signal);
-      const items = (result.tracks ?? []).flatMap((track) => {
-        const id = Number(track.pk ?? track.id);
-        const item = readMedia(track, String(id), 'track');
-        return Number.isSafeInteger(id) && id > 0 && item ? [{ ...item, trackId: id }] : [];
-      });
-      return { items, next: page < result.num_pages ? page + 1 : null };
+      for (let current = page; !signal.aborted; current += 1) {
+        const result = await getProfileTracks(username, current, signal);
+        const items = (result.tracks ?? []).flatMap((track) => {
+          const id = Number(track.pk ?? track.id);
+          const item = readMedia(track, String(id), 'track');
+          if (!Number.isSafeInteger(id) || id < 1 || !item) return [];
+          return !query || `${item.title} ${item.detail ?? ''}`.toLowerCase().includes(query)
+            ? [{ ...item, trackId: id }]
+            : [];
+        });
+        const next = current < result.num_pages ? current + 1 : null;
+        if (!query || items.length || next === null) return { items, next };
+      }
+      return { items: [], next: null };
     },
-    [username],
+    [query, username],
   );
   const { items, loading, loadMore, failedPage, retry } = usePagedList(getPage);
   return (
-    <FlatList
-      data={items}
-      style={{ flex: 1 }}
-      keyExtractor={(item) => item.id}
-      onEndReached={loadMore}
-      onEndReachedThreshold={0.6}
-      keyboardShouldPersistTaps="handled"
-      ListEmptyComponent={
-        !loading && failedPage === null ? (
-          <Text style={{ padding: 16, color: colors.secondary }}>No tracks in your library yet.</Text>
-        ) : undefined
-      }
-      ListFooterComponent={<ListStatus loading={loading} failed={failedPage !== null} retry={retry} />}
-      renderItem={({ item }) => {
-        const selected = files.some((file) => file.trackId === item.trackId);
-        return (
-          <View style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
-            <TrackCoverButton item={item} disabled={disabled} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              disabled={disabled || !item.sources.length}
-              onPress={() =>
-                toggle({
-                  kind: 'track',
-                  trackId: item.trackId,
-                  uri: item.sources[0],
-                  name: item.title,
-                  type: 'audio/*',
-                })
-              }
-              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
-                  {item.title}
-                </Text>
-                {item.detail && (
-                  <Text numberOfLines={1} style={{ color: colors.secondary }}>
-                    {item.detail}
+    <>
+      <TextInput
+        accessibilityLabel="Search My music"
+        placeholder="Search My music"
+        placeholderTextColor={colors.secondary}
+        value={search}
+        onChangeText={setSearch}
+        returnKeyType="search"
+        style={[styles.trackSearch, { color: colors.text, backgroundColor: colors.surfaceMuted }]}
+      />
+      <FlatList
+        data={items}
+        style={{ flex: 1 }}
+        keyExtractor={(item) => item.id}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.6}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={
+          !loading && failedPage === null ? (
+            <Text style={{ padding: 16, color: colors.secondary }}>
+              {query ? 'No matching tracks.' : 'No tracks in your library yet.'}
+            </Text>
+          ) : undefined
+        }
+        ListFooterComponent={<ListStatus loading={loading} failed={failedPage !== null} retry={retry} />}
+        renderItem={({ item }) => {
+          const selected = files.some((file) => file.trackId === item.trackId);
+          return (
+            <View style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
+              <TrackCoverButton item={item} disabled={disabled} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                disabled={disabled || !item.sources.length}
+                onPress={() =>
+                  toggle({
+                    kind: 'track',
+                    trackId: item.trackId,
+                    uri: item.sources[0],
+                    name: item.title,
+                    type: 'audio/*',
+                  })
+                }
+                style={{ flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
+                    {item.title}
                   </Text>
-                )}
-              </View>
-              <Ionicons
-                name={selected ? 'checkmark-circle' : 'add-circle-outline'}
-                size={24}
-                color={colors.accent}
-              />
-            </Pressable>
-          </View>
-        );
-      }}
-    />
+                  {item.detail && (
+                    <Text numberOfLines={1} style={{ color: colors.secondary }}>
+                      {item.detail}
+                    </Text>
+                  )}
+                </View>
+                <Ionicons
+                  name={selected ? 'checkmark-circle' : 'add-circle-outline'}
+                  size={24}
+                  color={colors.accent}
+                />
+              </Pressable>
+            </View>
+          );
+        }}
+      />
+    </>
   );
 }
 
@@ -617,6 +700,20 @@ const styles = StyleSheet.create({
   sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  trackSearch: {
+    marginHorizontal: 16,
+    marginVertical: 4,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    minHeight: 42,
+  },
+  uploadMusic: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
   musicTabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10 },
   pill: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 },
   categories: { flexGrow: 1, justifyContent: 'space-evenly', padding: 8 },

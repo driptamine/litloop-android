@@ -256,6 +256,11 @@ async function prepareMedia(files: Upload[], session: ApiSession, progress?: (me
   return ids;
 }
 
+export function uploadLibraryTrack(item: Upload) {
+  if (!apiSession) throw new HttpError(401);
+  return uploadMedia({ ...item, kind: 'track' }, apiSession);
+}
+
 export async function createPost(description: string, files: Upload[], progress?: (message: string) => void) {
   const session = apiSession;
   if (!session) throw new HttpError(401);
