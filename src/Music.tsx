@@ -2,10 +2,12 @@ import Slider from '@react-native-community/slider';
 import { useCalls } from './calls/CallContext';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
+import { useIsFocused, usePathname } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Image, Modal, Pressable, Text, View } from 'react-native';
 import { useAppTheme } from './AppTheme';
 import { PlayGlyph } from './PlayGlyph';
+import { useSession } from './Session';
 import type { MediaItem } from './media';
 
 const Music = createContext<{
@@ -13,11 +15,15 @@ const Music = createContext<{
   player: AudioPlayer;
   play: (item: MediaItem) => void;
   pause: () => void;
+  close: () => void;
 } | null>(null);
 
 export function MusicProvider({ children }: { children: ReactNode }) {
   const player = useAudioPlayer(null, { updateInterval: 150 });
   const { busy } = useCalls();
+  const { session } = useSession();
+  const path = usePathname();
+  const chatDock = !!session && (path === '/chat' || path.startsWith('/chat/'));
   const [track, setTrack] = useState<MediaItem>();
   const playRequest = useRef(0);
 
@@ -77,12 +83,20 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Music.Provider value={{ track, player, play, pause }}>
+    <Music.Provider value={{ track, player, play, pause, close }}>
       {track && <PlaybackFallback key={track.id} track={track} player={player} />}
       {children}
-      {track && <NowPlaying key={track.id} track={track} player={player} close={close} />}
+      {track && !chatDock && <NowPlaying key={track.id} track={track} player={player} close={close} />}
     </Music.Provider>
   );
+}
+
+export function ChatMiniPlayer() {
+  const music = useContext(Music);
+  const focused = useIsFocused();
+  return focused && music?.track ? (
+    <NowPlaying key={music.track.id} track={music.track} player={music.player} close={music.close} />
+  ) : null;
 }
 
 export function clock(time: number) {
@@ -275,7 +289,29 @@ export function usePauseMusic() {
   return useContext(Music)?.pause;
 }
 
-export function TrackRow({ item, prepare }: { item: MediaItem; prepare?: () => MediaItem }) {
+export function TrackCoverButton({ item, disabled }: { item: MediaItem; disabled?: boolean }) {
+  const { track, player, play } = useContext(Music)!;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Play or pause ${item.title}`}
+      disabled={disabled || !item.sources.length}
+      onPress={() => (item.id === track?.id && !player.currentStatus.error ? toggle(player) : play(item))}
+    >
+      <Artwork key={item.poster || item.artistImage} track={item} size={44} />
+    </Pressable>
+  );
+}
+
+export function TrackRow({
+  item,
+  prepare,
+  coverButton,
+}: {
+  item: MediaItem;
+  prepare?: () => MediaItem;
+  coverButton?: boolean;
+}) {
   const { track, player, play } = useContext(Music)!;
   const { colors } = useAppTheme();
   const current = item.id === track?.id;
@@ -292,30 +328,34 @@ export function TrackRow({ item, prepare }: { item: MediaItem; prepare?: () => M
         backgroundColor: colors.surfaceMuted,
       }}
     >
-      <Pressable
-        accessibilityLabel={item.title}
-        onPress={press}
-        disabled={!item.sources.length}
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          overflow: 'hidden',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#fff',
-          borderWidth: 1,
-          borderColor: '#ddd',
-        }}
-      >
-        {item.poster && (
-          <Image
-            source={{ uri: item.poster }}
-            style={{ position: 'absolute', width: 44, height: 44, opacity: 0.22 }}
-          />
-        )}
-        {current ? <ActiveIcon player={player} /> : <PlayGlyph playing={false} size={20} color="#121212" />}
-      </Pressable>
+      {coverButton ? (
+        <TrackCoverButton item={item} />
+      ) : (
+        <Pressable
+          accessibilityLabel={item.title}
+          onPress={press}
+          disabled={!item.sources.length}
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            overflow: 'hidden',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: '#fff',
+            borderWidth: 1,
+            borderColor: '#ddd',
+          }}
+        >
+          {item.poster && (
+            <Image
+              source={{ uri: item.poster }}
+              style={{ position: 'absolute', width: 44, height: 44, opacity: 0.22 }}
+            />
+          )}
+          {current ? <ActiveIcon player={player} /> : <PlayGlyph playing={false} size={20} color="#121212" />}
+        </Pressable>
+      )}
       <View style={{ flex: 1, paddingRight: 5 }}>
         <Pressable onPress={press}>
           <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>

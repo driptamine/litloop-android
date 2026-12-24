@@ -26,6 +26,7 @@ import { getChatAvatarUrl, getChatTitle, isSavedChat } from './ChatRow';
 import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
 import { ChatWallpaper, readWallpaper } from './ChatWallpaper';
 import { messageMedia, type ChatAttachment } from './media';
+import { ChatMiniPlayer } from './Music';
 import type { Chat, ChatUser, Message } from './types';
 
 const messageTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -251,6 +252,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
           </View>
         ) : null}
       </View>
+      <ChatMiniPlayer />
       <View style={styles.history}>
         <ChatWallpaper choice={wallpaper} background={colors.background} />
         <FlatList

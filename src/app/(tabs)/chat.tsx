@@ -7,6 +7,7 @@ import { AccountMenu } from '../../AccountMenu';
 import { listChats } from '../../api';
 import { themedStyles } from '../../AppTheme';
 import { ChatConversationList } from '../../ChatConversationList';
+import { ChatMiniPlayer } from '../../Music';
 import { useSession } from '../../Session';
 import { SignIn } from '../../SignIn';
 
@@ -43,6 +44,7 @@ export default function ChatsScreen() {
         </Text>
         <SearchButton />
       </View>
+      <ChatMiniPlayer />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <ChatConversationList key={session.account.id} chats={chats} chatLoadFailed={!!error} />
     </SafeAreaView>

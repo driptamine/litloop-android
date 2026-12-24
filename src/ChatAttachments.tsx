@@ -13,6 +13,7 @@ import { getChatHistory } from './api';
 import { themedStyles, useAppTheme } from './AppTheme';
 import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
 import { messageMedia, type MediaCategory, type ChatAttachment } from './media';
+import { ChatMiniPlayer } from './Music';
 
 const tabs = [
   { category: 'photo', label: 'Photos' },
@@ -88,6 +89,7 @@ export function ChatAttachments({ chatId, onBack }: Props) {
           Attachments
         </Text>
       </View>
+      <ChatMiniPlayer />
       <View style={styles.tabs} accessibilityRole="tablist">
         {tabs.map((tab) => (
           <Pressable

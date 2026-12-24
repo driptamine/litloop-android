@@ -23,7 +23,7 @@ import { getProfileTracks, type Upload } from './api';
 import { useAppTheme } from './AppTheme';
 import { PhoneMusic } from './PhoneMusic';
 import { readMedia } from './media';
-import { clock } from './Music';
+import { clock, TrackCoverButton } from './Music';
 import { useSession } from './Session';
 import { usePagedList } from './usePagedList';
 
@@ -150,7 +150,13 @@ export function Attachments({
   }
 
   return (
-    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={close}>
+    <Modal
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="slide"
+      onRequestClose={close}
+    >
       <KeyboardAvoidingView behavior="padding" style={styles.overlay}>
         {!expanded && (
           <Pressable
@@ -535,38 +541,40 @@ function MyTracks({
       renderItem={({ item }) => {
         const selected = files.some((file) => file.trackId === item.trackId);
         return (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            disabled={disabled || !item.sources.length}
-            onPress={() =>
-              toggle({
-                kind: 'track',
-                trackId: item.trackId,
-                uri: item.sources[0],
-                name: item.title,
-                type: 'audio/*',
-              })
-            }
-            style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}
-          >
-            <Ionicons name="musical-note-outline" size={22} color={colors.accent} />
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
-                {item.title}
-              </Text>
-              {item.detail && (
-                <Text numberOfLines={1} style={{ color: colors.secondary }}>
-                  {item.detail}
+          <View style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
+            <TrackCoverButton item={item} disabled={disabled} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              disabled={disabled || !item.sources.length}
+              onPress={() =>
+                toggle({
+                  kind: 'track',
+                  trackId: item.trackId,
+                  uri: item.sources[0],
+                  name: item.title,
+                  type: 'audio/*',
+                })
+              }
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
+                  {item.title}
                 </Text>
-              )}
-            </View>
-            <Ionicons
-              name={selected ? 'checkmark-circle' : 'add-circle-outline'}
-              size={24}
-              color={colors.accent}
-            />
-          </Pressable>
+                {item.detail && (
+                  <Text numberOfLines={1} style={{ color: colors.secondary }}>
+                    {item.detail}
+                  </Text>
+                )}
+              </View>
+              <Ionicons
+                name={selected ? 'checkmark-circle' : 'add-circle-outline'}
+                size={24}
+                color={colors.accent}
+              />
+            </Pressable>
+          </View>
         );
       }}
     />

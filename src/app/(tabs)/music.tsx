@@ -72,7 +72,7 @@ function Catalog({ query }: { query: string }) {
       refreshing={refreshing}
       onRefresh={refresh}
       contentContainerStyle={{ gap: 5 }}
-      renderItem={({ item }) => <TrackRow item={item} />}
+      renderItem={({ item }) => <TrackRow item={item} coverButton />}
       ListEmptyComponent={
         !loading && failedPage === null ? (
           <Text style={{ color: colors.secondary }}>No tracks found.</Text>
