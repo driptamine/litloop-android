@@ -235,7 +235,14 @@ function NowPlaying({ track, player, close }: { track: MediaItem; player: AudioP
           <Ionicons name="close" color={colors.secondary} size={22} />
         </Pressable>
       </View>
-      <Modal visible={expanded} transparent animationType="fade" onRequestClose={() => expand(false)}>
+      <Modal
+        visible={expanded}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+        onRequestClose={() => expand(false)}
+      >
         <Pressable
           style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}
           onPress={() => expand(false)}

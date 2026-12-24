@@ -40,7 +40,7 @@ export function AccountMenu() {
         <Ionicons name="menu" size={27} color={colors.text} />
       </Pressable>
       {open && (
-        <Modal animationType="fade" transparent onRequestClose={close} statusBarTranslucent>
+        <Modal animationType="fade" transparent onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
           <View style={styles.backdrop} accessibilityViewIsModal>
             <Pressable accessibilityLabel="Close menu" style={StyleSheet.absoluteFill} onPress={close} />
             <SafeAreaView edges={['top', 'bottom', 'left']} style={styles.drawer}>

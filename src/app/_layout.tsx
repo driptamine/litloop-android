@@ -58,7 +58,7 @@ function RootStack() {
       ) : (
         <CallProvider key={session?.account.id ?? 'guest'}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-            <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
+            <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.surface }}>
               <MarksProvider>
                 <MusicProvider>
                   <Stack

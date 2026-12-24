@@ -33,6 +33,7 @@
     "plugins": [
       "expo-router",
       ["expo-navigation-bar", { "enforceContrast": false, "style": "dark" }],
+      "./plugins/withTransparentAndroidNavigation",
       "@config-plugins/react-native-webrtc",
       [
         "expo-build-properties",

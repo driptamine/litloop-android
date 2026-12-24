@@ -150,7 +150,7 @@ export function Attachments({
   }
 
   return (
-    <Modal transparent statusBarTranslucent animationType="slide" onRequestClose={close}>
+    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={close}>
       <KeyboardAvoidingView behavior="padding" style={styles.overlay}>
         {!expanded && (
           <Pressable
