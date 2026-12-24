@@ -92,6 +92,15 @@ export async function listChats(signal?: AbortSignal): Promise<Chat[]> {
   return response.chats;
 }
 
+export async function registerCallPushDevice(token: string, signal: AbortSignal): Promise<boolean> {
+  const { registered } = await req<{ registered: boolean }>('/chats/calls/push-device', {
+    method: 'PUT',
+    body: JSON.stringify({ token }),
+    signal,
+  });
+  return registered === true;
+}
+
 export async function listChatFolders(signal: AbortSignal): Promise<ChatFolder[]> {
   const { tabs } = await req<{ tabs: ChatFolder[] }>('/chats/tabs', { signal });
   return tabs;
@@ -235,9 +244,7 @@ async function uploadMedia(item: Upload, session: ApiSession) {
   return id;
 }
 
-export async function createPost(description: string, files: Upload[], progress?: (message: string) => void) {
-  const session = apiSession;
-  if (!session) throw new HttpError(401);
+async function prepareMedia(files: Upload[], session: ApiSession, progress?: (message: string) => void) {
   const ids = { photo_ids: [] as number[], video_ids: [] as number[], track_ids: [] as number[] };
   for (const [index, item] of files.entries()) {
     if (item.kind === 'file') throw new Error('Unsupported attachment');
@@ -245,6 +252,14 @@ export async function createPost(description: string, files: Upload[], progress?
     const id = item.kind === 'track' && item.trackId ? item.trackId : await uploadMedia(item, session);
     ids[`${item.kind}_ids`].push(id);
   }
+  if (session !== apiSession) throw new Error('Account changed');
+  return ids;
+}
+
+export async function createPost(description: string, files: Upload[], progress?: (message: string) => void) {
+  const session = apiSession;
+  if (!session) throw new HttpError(401);
+  const ids = await prepareMedia(files, session, progress);
   if (session !== apiSession) throw new Error('Account changed');
   progress?.('Publishing…');
   return req<Post>('/posts/create', { method: 'POST', body: JSON.stringify({ description, ...ids }) });
@@ -577,14 +592,22 @@ export type Comment = {
   created_at?: string;
   score?: number;
   text: string;
+  photos?: unknown[];
+  videos?: unknown[];
+  tracks?: unknown[];
 };
 export const comments = (id: number, signal: AbortSignal) =>
   req<{ comments: Comment[] }>(`/posts/${id}/comments`, { signal });
-export const reply = (id: number, text: string, parent_comment_id?: number) =>
-  req<Comment>(`/posts/${id}/comments/create`, {
+export async function reply(id: number, text: string, parent_comment_id?: number, files: Upload[] = []) {
+  const session = apiSession;
+  if (!session) throw new HttpError(401);
+  const ids = await prepareMedia(files, session);
+  if (session !== apiSession) throw new Error('Account changed');
+  return req<Comment>(`/posts/${id}/comments/create`, {
     method: 'POST',
-    body: JSON.stringify({ text, parent_comment_id }),
+    body: JSON.stringify({ text, parent_comment_id, ...ids }),
   });
+}
 export const getPost = (id: number, signal: AbortSignal) => req<Post>(`/posts/${id}`, { signal });
 
 export const getMemePost = (id: number, signal: AbortSignal) => req<Post>(`/memes/${id}/post`, { signal });

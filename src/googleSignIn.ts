@@ -4,7 +4,7 @@ import { HttpError, oauthExchange } from './api';
 const GOOGLE_WEB_CLIENT_ID = '570066117191-b0ob663u6klf2a7v80381h570jsagkqe.apps.googleusercontent.com';
 let configured = false;
 
-export async function chooseGoogleAccount(mode: 'account-list' | 'google-dialog' = 'account-list') {
+export async function chooseGoogleAccount(mode: 'account-list' | 'google-dialog' = 'google-dialog') {
   if (!TurboModuleRegistry.get('NitroModules')) {
     throw new Error('Google sign-in needs the latest LitLoop Android APK.');
   }
@@ -25,13 +25,13 @@ export async function chooseGoogleAccount(mode: 'account-list' | 'google-dialog'
   let token: string;
   try {
     await GoogleOneTapSignIn.checkPlayServices();
-    // Ask Credential Manager for all device accounts, including first-time users.
+    // Use the explicit Google button flow for a user-initiated sign-in.
     let response =
       mode === 'google-dialog'
         ? await GoogleOneTapSignIn.presentExplicitSignIn()
         : await GoogleOneTapSignIn.createAccount();
-    if (mode === 'account-list' && isNoSavedCredentialFoundResponse(response)) {
-      response = await GoogleOneTapSignIn.presentExplicitSignIn();
+    if (mode === 'google-dialog' && isNoSavedCredentialFoundResponse(response)) {
+      response = await GoogleOneTapSignIn.createAccount();
     }
     if (isCancelledResponse(response)) return null;
     if (!isSuccessResponse(response) || !response.data.idToken) {
@@ -61,13 +61,25 @@ export async function chooseGoogleAccount(mode: 'account-list' | 'google-dialog'
   }
 
   try {
-    return await oauthExchange(token);
+    try {
+      return await oauthExchange(token);
+    } catch (error) {
+      if (
+        !(error instanceof TypeError) &&
+        !(error instanceof HttpError && [502, 503, 504].includes(error.status))
+      ) {
+        throw error;
+      }
+      return await oauthExchange(token);
+    }
   } catch (error) {
     if (error instanceof HttpError) {
       throw new Error(
-        error.status === 403
-          ? 'This LitLoop account is inactive.'
-          : 'LitLoop could not complete Google sign-in. Try again. (HTTP ' + error.status + ')',
+        error.status === 401
+          ? 'Google sign-in expired or could not be verified. Choose your account again.'
+          : error.status === 403
+            ? 'This LitLoop account is inactive.'
+            : 'LitLoop could not complete Google sign-in. Try again. (HTTP ' + error.status + ')',
       );
     }
     throw error;

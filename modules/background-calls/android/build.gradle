@@ -11,6 +11,8 @@ android {
 }
 
 dependencies {
+  implementation platform("com.google.firebase:firebase-bom:35.3.0")
+  implementation 'com.google.firebase:firebase-messaging'
   implementation 'androidx.lifecycle:lifecycle-process:2.8.7'
   implementation 'com.squareup.okhttp3:okhttp:4.9.2'
 }

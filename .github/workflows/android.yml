@@ -45,7 +45,15 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;27.1.12297006'
       - name: Generate Android project
-        run: npx expo prebuild --platform android --clean --no-install
+        env:
+          LITLOOP_FIREBASE_ANDROID_CONFIG: ${{ secrets.LITLOOP_FIREBASE_ANDROID_CONFIG }}
+        run: |
+          if [[ -n "$LITLOOP_FIREBASE_ANDROID_CONFIG" ]]; then
+            umask 077
+            printf '%s' "$LITLOOP_FIREBASE_ANDROID_CONFIG" > "$RUNNER_TEMP/litloop-google-services.json"
+            export LITLOOP_GOOGLE_SERVICES_FILE="$RUNNER_TEMP/litloop-google-services.json"
+          fi
+          npx expo prebuild --platform android --clean --no-install
       - name: Assemble release APK
         working-directory: android
         run: >

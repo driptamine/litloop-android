@@ -99,7 +99,8 @@ export function PostActions({
         >
           <Ionicons
             name={disliked ? 'thumbs-down' : 'thumbs-down-outline'}
-            size={21}
+            size={20}
+            style={styles.thumbDown}
             color={disliked ? selectedColor : secondary}
           />
           <Text style={[styles.count, { color: secondary }]}>{dislikeCount}</Text>
@@ -157,5 +158,6 @@ const styles = StyleSheet.create({
   },
   right: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center' },
   views: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  thumbDown: { transform: [{ translateY: 2 }] },
   count: { fontSize: 12, fontVariant: ['tabular-nums'] },
 });

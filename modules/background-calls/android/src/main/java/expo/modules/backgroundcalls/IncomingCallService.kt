@@ -341,22 +341,27 @@ class IncomingCallService : Service(), DefaultLifecycleObserver {
     notifications.createNotificationChannel(NotificationChannel(
       LISTENER_CHANNEL, "Background calls", NotificationManager.IMPORTANCE_LOW,
     ))
-    notifications.createNotificationChannel(NotificationChannel(
-      INCOMING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH,
-    ).apply {
-      enableVibration(true)
-      setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
-    })
+    ensureIncomingChannel(this)
   }
 
   companion object {
+    internal fun ensureIncomingChannel(context: Context) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+      context.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(
+        INCOMING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH,
+      ).apply {
+        enableVibration(true)
+        setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+          AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+      })
+    }
+
     internal const val ANSWER = "expo.modules.backgroundcalls.ANSWER"
     internal const val NONCE = "callNonce"
     private const val DECLINE = "expo.modules.backgroundcalls.DECLINE"
     private const val API_ORIGIN = "https://litloop.duckdns.org"
     private const val LISTENER_CHANNEL = "background-call-listener"
-    private const val INCOMING_CHANNEL = "incoming-calls"
+    internal const val INCOMING_CHANNEL = "incoming-calls"
     private const val SERVICE_NOTIFICATION = 4001
     private const val CALL_NOTIFICATION = 4002
     private const val ENABLED = "enabled"
@@ -432,6 +437,7 @@ class IncomingCallService : Service(), DefaultLifecycleObserver {
 
     internal fun setEnabled(context: Context, enabled: Boolean): Boolean {
       preferences(context).edit().putBoolean(ENABLED, enabled).apply()
+      if (!enabled) CallPushService.clearNotifications(context)
       return sync(context)
     }
 
@@ -446,6 +452,11 @@ class IncomingCallService : Service(), DefaultLifecycleObserver {
       if (!isEnabled(context) || currentSession == null || !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
         context.stopService(intent)
         return false
+      }
+      if (CallPushService.isRegistered(context, currentSession?.accountId)) {
+        ensureIncomingChannel(context)
+        context.stopService(intent)
+        return true
       }
       return try {
         if (instance == null) ContextCompat.startForegroundService(context, intent)

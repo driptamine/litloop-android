@@ -2,9 +2,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Navigation } from '../Navigation';
 import { MusicProvider } from '../Music';
 import { MarksProvider } from '../Marks';
-import { useBackgroundDefaults } from '../calls/backgroundCalls';
+import { useBackgroundDefaults, useCallPushRegistration } from '../calls/backgroundCalls';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { NavigationBar } from 'expo-navigation-bar';
 import { KeyboardAvoidingView, ActivityIndicator, Button, StyleSheet, Text, View } from 'react-native';
 import { AppThemeProvider, useAppTheme } from '../AppTheme';
 import { CallProvider } from '../calls/CallContext';
@@ -34,11 +35,13 @@ const navigationThemes = { light: createNavigationTheme('light'), dark: createNa
 function RootStack() {
   useBackgroundDefaults();
   const { session, restoration, retryRestore } = useSession();
+  useCallPushRegistration(session?.account.id);
   const { mode, colors } = useAppTheme();
 
   return (
     <ThemeProvider value={navigationThemes[mode]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+      <NavigationBar style={mode === 'dark' ? 'light' : 'dark'} />
       {restoration !== 'ready' ? (
         <View style={[styles.restoring, { backgroundColor: colors.background }]}>
           {restoration === 'loading' ? (

@@ -1,6 +1,12 @@
 module.exports = ({ config }) => {
   const versionCode = Number(process.env.GITHUB_RUN_NUMBER);
-  if (!Number.isSafeInteger(versionCode) || versionCode < 1) return config;
-
-  return { ...config, android: { ...config.android, versionCode } };
+  const googleServicesFile = process.env.LITLOOP_GOOGLE_SERVICES_FILE;
+  return {
+    ...config,
+    android: {
+      ...config.android,
+      ...(Number.isSafeInteger(versionCode) && versionCode > 0 ? { versionCode } : {}),
+      ...(googleServicesFile ? { googleServicesFile } : {}),
+    },
+  };
 };

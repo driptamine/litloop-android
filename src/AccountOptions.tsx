@@ -32,7 +32,7 @@ export function AccountOptions({ onDone }: { onDone?: () => void }) {
     }
   }
 
-  function enterGoogle(mode?: 'google-dialog') {
+  function enterGoogle(mode?: 'account-list') {
     void select(async () => {
       try {
         const account = await chooseGoogleAccount(mode);
@@ -93,7 +93,7 @@ export function AccountOptions({ onDone }: { onDone?: () => void }) {
           {googleRetry && !busy && (
             <Pressable
               accessibilityRole="button"
-              onPress={() => enterGoogle('google-dialog')}
+              onPress={() => enterGoogle('account-list')}
               style={styles.googleAlternative}
             >
               <Text style={{ color: colors.accent, fontWeight: '700' }}>Try another Google dialog</Text>

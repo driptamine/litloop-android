@@ -1,10 +1,23 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { comments, reply, resolveMediaUrl, type Comment } from './api';
+import {
+  ActivityIndicator,
+  FlatList,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { comments, reply, resolveMediaUrl, type Comment, type Upload } from './api';
 import { themedStyles, useAppTheme } from './AppTheme';
+import { Attachments, PendingFiles } from './Attachments';
 import { ChatAvatar } from './ChatAvatar';
+import { MediaPreview, MediaViewer } from './MediaView';
+import { readMedia, type MediaItem } from './media';
+import { TrackRow } from './Music';
 import { useSession } from './Session';
 
 type TreeEntry = {
@@ -81,6 +94,10 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
   const [parent, setParent] = useState<number>();
   const [draft, setDraft] = useState('');
   const [replyDraft, setReplyDraft] = useState('');
+  const [files, setFiles] = useState<Upload[]>([]);
+  const [replyFiles, setReplyFiles] = useState<Upload[]>([]);
+  const [picker, setPicker] = useState<'root' | 'reply'>();
+  const [media, setMedia] = useState<MediaItem>();
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [sendError, setSendError] = useState<number | 'root'>();
@@ -109,12 +126,13 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
   async function send(parentId?: number) {
     if (!requireSession() || sending.current || !rows) return;
     const text = (parentId === undefined ? draft : replyDraft).trim();
-    if (!text) return;
+    const attachments = parentId === undefined ? files : replyFiles;
+    if (!text && !attachments.length) return;
     sending.current = true;
     setBusy(true);
     setSendError(undefined);
     try {
-      const row = await reply(id, text, parentId);
+      const row = await reply(id, text, parentId, attachments);
       setRows((previous) => [...(previous ?? []), row]);
       if (parentId !== undefined) {
         setHiddenReplies((previous) => {
@@ -123,9 +141,11 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
           return next;
         });
         setReplyDraft('');
+        setReplyFiles([]);
         setParent(undefined);
       } else {
         setDraft('');
+        setFiles([]);
       }
     } catch {
       setSendError(parentId ?? 'root');
@@ -137,7 +157,8 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
 
   function composer(isReply: boolean, parentId?: number) {
     const value = isReply ? replyDraft : draft;
-    const disabled = !value.trim() || busy || !rows;
+    const selectedFiles = isReply ? replyFiles : files;
+    const disabled = (!value.trim() && !selectedFiles.length) || busy || !rows;
     return (
       <View style={styles.composer}>
         <TextInput
@@ -152,7 +173,21 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
           placeholderTextColor={colors.muted}
           style={styles.input}
         />
+        <PendingFiles files={selectedFiles} setFiles={isReply ? setReplyFiles : setFiles} disabled={busy} />
         <View style={styles.composerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Attach media"
+            disabled={busy}
+            onPress={() => {
+              if (!requireSession()) return;
+              Keyboard.dismiss();
+              setPicker(isReply ? 'reply' : 'root');
+            }}
+            style={[styles.action, styles.attach]}
+          >
+            <Ionicons name="attach-outline" size={22} color={colors.accent} />
+          </Pressable>
           {isReply && (
             <Pressable
               accessibilityRole="button"
@@ -160,6 +195,7 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
               onPress={() => {
                 setParent(undefined);
                 setReplyDraft('');
+                setReplyFiles([]);
               }}
               style={styles.action}
             >
@@ -185,196 +221,223 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
   }
 
   return (
-    <FlatList
-      style={{ flex: 1 }}
-      data={data}
-      keyExtractor={({ row }) => String(row.id)}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.list}
-      ListHeaderComponent={
-        <View style={styles.header}>
-          {post}
-          <Text accessibilityRole="header" style={styles.title}>
-            Comments{rows ? ` · ${rows.length}` : ''}
-          </Text>
-          {composer(false)}
-        </View>
-      }
-      ListEmptyComponent={
-        loadError ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setLoadError(false);
-              retry((value) => value + 1);
-            }}
-            style={styles.empty}
-          >
-            <Text style={styles.error}>Could not load comments. Tap to retry.</Text>
-          </Pressable>
-        ) : rows ? (
-          <Text style={styles.empty}>No comments yet.</Text>
-        ) : (
-          <ActivityIndicator color={colors.accent} style={styles.empty} />
-        )
-      }
-      renderItem={({ item: { row, depth, count, continuing, hasNextSibling, parentId } }) => {
-        const name = row.username || 'Anonymous';
-        const isCollapsed = collapsed.has(row.id);
-        const repliesVisible = !hiddenReplies.has(row.id);
-        const vote = votes[row.id] ?? 0;
-        const level = Math.min(depth, maxIndent);
-        const indent = level * indentWidth;
-        const parentRail = level - 1;
-        return (
-          <View style={[styles.comment, { paddingLeft: indent }]}>
-            <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-              {continuing
-                .filter((rail) => rail.level < parentRail)
-                .map((rail) => (
-                  <Pressable
-                    key={rail.level}
-                    accessibilityRole="button"
-                    accessibilityLabel="Collapse ancestor thread"
-                    hitSlop={{ left: 8, right: 8 }}
-                    style={[styles.stem, { left: lineX(rail.level) }]}
-                    onPress={() => setCollapsed((ids) => flip(ids, rail.id))}
-                  />
-                ))}
-              {parentRail >= 0 && (
-                <>
-                  {hasNextSibling && (
+    <>
+      <FlatList
+        style={{ flex: 1 }}
+        data={data}
+        keyExtractor={({ row }) => String(row.id)}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            {post}
+            <Text accessibilityRole="header" style={styles.title}>
+              Comments{rows ? ` · ${rows.length}` : ''}
+            </Text>
+            {composer(false)}
+          </View>
+        }
+        ListEmptyComponent={
+          loadError ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setLoadError(false);
+                retry((value) => value + 1);
+              }}
+              style={styles.empty}
+            >
+              <Text style={styles.error}>Could not load comments. Tap to retry.</Text>
+            </Pressable>
+          ) : rows ? (
+            <Text style={styles.empty}>No comments yet.</Text>
+          ) : (
+            <ActivityIndicator color={colors.accent} style={styles.empty} />
+          )
+        }
+        renderItem={({ item: { row, depth, count, continuing, hasNextSibling, parentId } }) => {
+          const name = row.username || 'Anonymous';
+          const isCollapsed = collapsed.has(row.id);
+          const repliesVisible = !hiddenReplies.has(row.id);
+          const vote = votes[row.id] ?? 0;
+          const level = Math.min(depth, maxIndent);
+          const indent = level * indentWidth;
+          const parentRail = level - 1;
+          return (
+            <View style={[styles.comment, { paddingLeft: indent }]}>
+              <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+                {continuing
+                  .filter((rail) => rail.level < parentRail)
+                  .map((rail) => (
                     <Pressable
+                      key={rail.level}
                       accessibilityRole="button"
-                      accessibilityLabel="Collapse parent thread"
+                      accessibilityLabel="Collapse ancestor thread"
                       hitSlop={{ left: 8, right: 8 }}
-                      style={[styles.stem, { left: lineX(parentRail) }]}
-                      onPress={() => {
-                        if (parentId) setCollapsed((ids) => flip(ids, parentId));
-                      }}
+                      style={[styles.stem, { left: lineX(rail.level) }]}
+                      onPress={() => setCollapsed((ids) => flip(ids, rail.id))}
                     />
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={isCollapsed ? 'Expand reply' : 'Collapse reply'}
-                    style={[styles.branch, { left: lineX(parentRail) }]}
-                    onPress={() => setCollapsed((ids) => flip(ids, row.id))}
-                  />
-                </>
-              )}
-              {count > 0 && !isCollapsed && repliesVisible && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Collapse thread"
-                  hitSlop={{ left: 9, right: 9 }}
-                  style={[styles.stem, { left: lineX(level), top: rowPadding + avatarSize }]}
-                  onPress={() => setCollapsed((ids) => flip(ids, row.id))}
-                />
-              )}
-            </View>
-            <View pointerEvents="box-none" style={styles.rail}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={isCollapsed ? 'Expand comment' : 'Collapse comment'}
-                accessibilityState={{ expanded: !isCollapsed }}
-                onPress={() => setCollapsed((ids) => flip(ids, row.id))}
-              >
-                {isCollapsed ? (
-                  <View style={styles.toggle}>
-                    <Ionicons name="add" size={18} color={colors.secondary} />
-                  </View>
-                ) : (
-                  <ChatAvatar label={name} uri={resolveMediaUrl(row.avatar)} round size={32} />
-                )}
-              </Pressable>
-            </View>
-            {isCollapsed ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setCollapsed((ids) => flip(ids, row.id))}
-                style={styles.body}
-              >
-                <Text numberOfLines={1} style={styles.metadata}>
-                  {name} · {row.text}
-                </Text>
-              </Pressable>
-            ) : (
-              <View style={styles.body}>
-                <Pressable
-                  disabled={!row.username}
-                  onPress={() => router.push({ pathname: '/[username]', params: { username: row.username } })}
-                >
-                  <Text style={styles.author}>{name}</Text>
-                </Pressable>
-                <Text selectable style={styles.text}>
-                  {row.text}
-                </Text>
-                <View style={styles.stats}>
-                  {count > 0 && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={repliesVisible ? 'Hide replies' : 'Show replies'}
-                      accessibilityState={{ expanded: repliesVisible }}
-                      onPress={() => setHiddenReplies((ids) => flip(ids, row.id))}
-                      style={styles.action}
-                    >
-                      <Ionicons
-                        name={repliesVisible ? 'remove-circle-outline' : 'add-circle-outline'}
-                        size={18}
-                        color={colors.secondary}
-                      />
-                      {!repliesVisible && <Text style={styles.metadata}>{count}</Text>}
-                    </Pressable>
-                  )}
-                  {([1, -1] as const).map((direction) => (
-                    <View key={direction} style={styles.stats}>
+                  ))}
+                {parentRail >= 0 && (
+                  <>
+                    {hasNextSibling && (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={direction === 1 ? 'Upvote' : 'Downvote'}
-                        accessibilityState={{ selected: vote === direction }}
-                        style={styles.action}
+                        accessibilityLabel="Collapse parent thread"
+                        hitSlop={{ left: 8, right: 8 }}
+                        style={[styles.stem, { left: lineX(parentRail) }]}
                         onPress={() => {
-                          if (requireSession())
-                            setVotes((current) => ({
-                              ...current,
-                              [row.id]: vote === direction ? 0 : direction,
-                            }));
+                          if (parentId) setCollapsed((ids) => flip(ids, parentId));
                         }}
-                      >
-                        <Ionicons
-                          name={direction === 1 ? 'arrow-up' : 'arrow-down'}
-                          size={19}
-                          color={vote === direction ? colors.accent : colors.secondary}
-                        />
-                      </Pressable>
-                      {direction === 1 && (
-                        <Text style={[styles.metadata, vote !== 0 && { color: colors.accent }]}>
-                          {(row.score ?? 0) + vote}
-                        </Text>
-                      )}
-                    </View>
-                  ))}
+                      />
+                    )}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={isCollapsed ? 'Expand reply' : 'Collapse reply'}
+                      style={[styles.branch, { left: lineX(parentRail) }]}
+                      onPress={() => setCollapsed((ids) => flip(ids, row.id))}
+                    />
+                  </>
+                )}
+                {count > 0 && !isCollapsed && repliesVisible && (
                   <Pressable
                     accessibilityRole="button"
-                    disabled={busy}
-                    style={styles.action}
-                    onPress={() => {
-                      if (!requireSession()) return;
-                      if (parent !== row.id) setReplyDraft('');
-                      setParent(row.id);
-                    }}
-                  >
-                    <Ionicons name="chatbubble-outline" size={15} color={colors.secondary} />
-                    <Text style={styles.metadata}>Reply</Text>
-                  </Pressable>
-                </View>
-                {parent === row.id && composer(true, row.id)}
+                    accessibilityLabel="Collapse thread"
+                    hitSlop={{ left: 9, right: 9 }}
+                    style={[styles.stem, { left: lineX(level), top: rowPadding + avatarSize }]}
+                    onPress={() => setCollapsed((ids) => flip(ids, row.id))}
+                  />
+                )}
               </View>
-            )}
-          </View>
-        );
-      }}
-    />
+              <View pointerEvents="box-none" style={styles.rail}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={isCollapsed ? 'Expand comment' : 'Collapse comment'}
+                  accessibilityState={{ expanded: !isCollapsed }}
+                  onPress={() => setCollapsed((ids) => flip(ids, row.id))}
+                >
+                  {isCollapsed ? (
+                    <View style={styles.toggle}>
+                      <Ionicons name="add" size={18} color={colors.secondary} />
+                    </View>
+                  ) : (
+                    <ChatAvatar label={name} uri={resolveMediaUrl(row.avatar)} round size={32} />
+                  )}
+                </Pressable>
+              </View>
+              {isCollapsed ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setCollapsed((ids) => flip(ids, row.id))}
+                  style={styles.body}
+                >
+                  <Text numberOfLines={1} style={styles.metadata}>
+                    {name} · {row.text}
+                  </Text>
+                </Pressable>
+              ) : (
+                <View style={styles.body}>
+                  <Pressable
+                    disabled={!row.username}
+                    onPress={() =>
+                      router.push({ pathname: '/[username]', params: { username: row.username } })
+                    }
+                  >
+                    <Text style={styles.author}>{name}</Text>
+                  </Pressable>
+                  <Text selectable style={styles.text}>
+                    {row.text}
+                  </Text>
+                  {(['photo', 'video', 'track'] as const).flatMap((category) =>
+                    (row[`${category}s`] ?? []).map((entry, index) => {
+                      const item = readMedia(entry, `comment-${row.id}-${category}-${index}`, category);
+                      if (!item?.sources.length) return null;
+                      return category === 'track' ? (
+                        <TrackRow key={item.id} item={item} />
+                      ) : (
+                        <MediaPreview key={item.id} item={item} onOpen={() => setMedia(item)} />
+                      );
+                    }),
+                  )}
+                  <View style={styles.stats}>
+                    {count > 0 && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={repliesVisible ? 'Hide replies' : 'Show replies'}
+                        accessibilityState={{ expanded: repliesVisible }}
+                        onPress={() => setHiddenReplies((ids) => flip(ids, row.id))}
+                        style={styles.action}
+                      >
+                        <Ionicons
+                          name={repliesVisible ? 'remove-circle-outline' : 'add-circle-outline'}
+                          size={18}
+                          color={colors.secondary}
+                        />
+                        {!repliesVisible && <Text style={styles.metadata}>{count}</Text>}
+                      </Pressable>
+                    )}
+                    {([1, -1] as const).map((direction) => (
+                      <View key={direction} style={styles.stats}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={direction === 1 ? 'Upvote' : 'Downvote'}
+                          accessibilityState={{ selected: vote === direction }}
+                          style={styles.action}
+                          onPress={() => {
+                            if (requireSession())
+                              setVotes((current) => ({
+                                ...current,
+                                [row.id]: vote === direction ? 0 : direction,
+                              }));
+                          }}
+                        >
+                          <Ionicons
+                            name={direction === 1 ? 'arrow-up' : 'arrow-down'}
+                            size={19}
+                            color={vote === direction ? colors.accent : colors.secondary}
+                          />
+                        </Pressable>
+                        {direction === 1 && (
+                          <Text style={[styles.metadata, vote !== 0 && { color: colors.accent }]}>
+                            {(row.score ?? 0) + vote}
+                          </Text>
+                        )}
+                      </View>
+                    ))}
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={busy}
+                      style={styles.action}
+                      onPress={() => {
+                        if (!requireSession()) return;
+                        if (parent !== row.id) {
+                          setReplyDraft('');
+                          setReplyFiles([]);
+                        }
+                        setParent(row.id);
+                      }}
+                    >
+                      <Ionicons name="chatbubble-outline" size={15} color={colors.secondary} />
+                      <Text style={styles.metadata}>Reply</Text>
+                    </Pressable>
+                  </View>
+                  {parent === row.id && composer(true, row.id)}
+                </View>
+              )}
+            </View>
+          );
+        }}
+      />
+      {picker && (
+        <Attachments
+          post
+          files={picker === 'root' ? files : replyFiles}
+          setFiles={picker === 'root' ? setFiles : setReplyFiles}
+          close={() => setPicker(undefined)}
+        />
+      )}
+      {media && <MediaViewer item={media} onClose={() => setMedia(undefined)} />}
+    </>
   );
 }
 
@@ -392,6 +455,7 @@ const useStyles = themedStyles((colors) =>
     },
     input: { minHeight: 42, maxHeight: 115, paddingHorizontal: 8, paddingVertical: 6, color: colors.text },
     composerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 4 },
+    attach: { marginRight: 'auto', minWidth: 42 },
     send: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 18, backgroundColor: colors.action },
     sendText: { color: colors.onAction, fontWeight: '700' },
     empty: { padding: 12, color: colors.secondary },

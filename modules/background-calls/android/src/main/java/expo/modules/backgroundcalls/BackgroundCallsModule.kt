@@ -2,6 +2,9 @@ package expo.modules.backgroundcalls
 
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -35,6 +38,25 @@ class BackgroundCallsModule : Module() {
       appContext.reactContext?.let { it.stopService(Intent(it, ActiveCallService::class.java)) }
     }
 
+    AsyncFunction("getPushToken") { promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null || FirebaseApp.getApps(context).isEmpty()) {
+        promise.resolve(null)
+      } else {
+        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+          promise.resolve(if (task.isSuccessful) task.result else null)
+        }
+      }
+    }
+
+    Function("setPushReady") { accountId: String, ready: Boolean ->
+      val context = appContext.reactContext
+      if (context != null && CallPushService.setRegistered(context, accountId, ready)) {
+        IncomingCallService.sync(context)
+      }
+      Unit
+    }
+
     Function("configure") { accountId: String?, accessToken: String?, refreshToken: String? ->
       appContext.reactContext?.let { context ->
         val session = if (accountId != null && accessToken != null) {
@@ -42,6 +64,7 @@ class BackgroundCallsModule : Module() {
         } else {
           null
         }
+        CallPushService.selectAccount(context, session?.accountId)
         IncomingCallService.configure(context, session)
       }
       Unit
@@ -81,6 +104,7 @@ class BackgroundCallsModule : Module() {
 
     Function("dismiss") { callId: Double ->
       IncomingCallService.dismiss(callId.toLong())
+      appContext.reactContext?.let { CallPushService.dismiss(it, callId.toLong()) }
     }
 
     Function("takeAnswer") {
@@ -96,7 +120,10 @@ class BackgroundCallsModule : Module() {
     }
 
     OnActivityEntersForeground {
-      appContext.reactContext?.let(IncomingCallService::sync)
+      appContext.reactContext?.let { context ->
+        CallPushService.clearNotifications(context)
+        IncomingCallService.sync(context)
+      }
     }
   }
 

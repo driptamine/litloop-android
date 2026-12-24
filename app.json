@@ -32,6 +32,7 @@
     "scheme": "litsearch",
     "plugins": [
       "expo-router",
+      ["expo-navigation-bar", { "enforceContrast": false, "style": "dark" }],
       "@config-plugins/react-native-webrtc",
       [
         "expo-build-properties",
