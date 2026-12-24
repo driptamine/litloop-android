@@ -1,4 +1,4 @@
-import { CreatePostButton } from '../../Navigation';
+import { CreatePostButton, useBottomOverlayHeight } from '../../Navigation';
 import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -21,6 +21,7 @@ export default function FeedScreen() {
 function Feed() {
   const { colors } = useAppTheme();
   const styles = useStyles();
+  const overlayHeight = useBottomOverlayHeight();
   const getPage = useCallback(async (page: number, signal: AbortSignal) => {
     const result = await getFeedPage(page, signal);
     return { items: result.posts, next: result.next_page };
@@ -41,7 +42,7 @@ function Feed() {
         refreshing={refreshing}
         onRefresh={refresh}
         progressViewOffset={feedHeaderHeight}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: 80 + overlayHeight }]}
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         ListEmptyComponent={
@@ -82,7 +83,6 @@ const useStyles = themedStyles((colors) =>
     content: {
       paddingTop: feedHeaderHeight,
       paddingHorizontal: 14,
-      paddingBottom: 80,
       gap: 10,
       width: '100%',
       maxWidth: 620,

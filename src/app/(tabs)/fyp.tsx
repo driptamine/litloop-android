@@ -1,4 +1,4 @@
-import { CreatePostButton } from '../../Navigation';
+import { CreatePostButton, useBottomOverlayHeight } from '../../Navigation';
 import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
@@ -150,6 +150,8 @@ export default function FypScreen() {
     setAttempt((value) => value + 1);
   }
 
+  const overlayHeight = useBottomOverlayHeight();
+
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <FlatList
@@ -158,7 +160,7 @@ export default function FypScreen() {
         onRefresh={refresh}
         progressViewOffset={feedHeaderHeight}
         keyExtractor={(group) => group[0].key}
-        contentContainerStyle={styles.grid}
+        contentContainerStyle={[styles.grid, { paddingBottom: 80 + overlayHeight }]}
         onEndReached={loadNext}
         onEndReachedThreshold={0.55}
         renderItem={({ item: group, index }) => (
@@ -243,7 +245,7 @@ const useStyles = themedStyles((colors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     title: { color: colors.text, fontSize: 24, fontWeight: '700' },
-    grid: { paddingTop: feedHeaderHeight, paddingHorizontal: inset, paddingBottom: 80, alignItems: 'center' },
+    grid: { paddingTop: feedHeaderHeight, paddingHorizontal: inset, alignItems: 'center' },
     group: { flexDirection: 'row', gap, marginBottom: gap },
     reversed: { flexDirection: 'row-reverse' },
     column: { gap },

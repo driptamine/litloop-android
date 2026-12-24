@@ -21,9 +21,6 @@ const Music = createContext<{
 export function MusicProvider({ children }: { children: ReactNode }) {
   const player = useAudioPlayer(null, { updateInterval: 150 });
   const { busy } = useCalls();
-  const { session } = useSession();
-  const path = usePathname();
-  const chatDock = !!session && (path === '/chat' || path.startsWith('/chat/'));
   const [track, setTrack] = useState<MediaItem>();
   const playRequest = useRef(0);
 
@@ -86,9 +83,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     <Music.Provider value={{ track, player, play, pause, close }}>
       {track && <PlaybackFallback key={track.id} track={track} player={player} />}
       {children}
-      {track && !chatDock && <NowPlaying key={track.id} track={track} player={player} close={close} />}
     </Music.Provider>
   );
+}
+
+export function BottomMiniPlayer() {
+  const { session } = useSession();
+  const path = usePathname();
+  const music = useContext(Music);
+  if (!music?.track || (session && (path === '/chat' || path.startsWith('/chat/')))) return null;
+  return <NowPlaying key={music.track.id} track={music.track} player={music.player} close={music.close} />;
 }
 
 export function ChatMiniPlayer() {

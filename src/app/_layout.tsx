@@ -1,12 +1,21 @@
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Navigation } from '../Navigation';
-import { MusicProvider } from '../Music';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BottomOverlayHeight, Navigation } from '../Navigation';
+import { BottomMiniPlayer, MusicProvider } from '../Music';
 import { MarksProvider } from '../Marks';
 import { useBackgroundDefaults, useCallPushRegistration } from '../calls/backgroundCalls';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
-import { KeyboardAvoidingView, ActivityIndicator, Button, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  ActivityIndicator,
+  Button,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { AppThemeProvider, useAppTheme } from '../AppTheme';
 import { CallProvider } from '../calls/CallContext';
 import { palettes, type ThemeMode } from '../palette';
@@ -37,6 +46,10 @@ function RootStack() {
   const { session, restoration, retryRestore } = useSession();
   useCallPushRegistration(session?.account.id);
   const { mode, colors } = useAppTheme();
+  const path = usePathname();
+  const { bottom } = useSafeAreaInsets();
+  const [dockHeight, setDockHeight] = useState(0);
+  const overlay = Platform.OS === 'android' && (path === '/feed' || path === '/fyp');
 
   return (
     <ThemeProvider value={navigationThemes[mode]}>
@@ -58,38 +71,50 @@ function RootStack() {
       ) : (
         <CallProvider key={session?.account.id ?? 'guest'}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-            <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.surface }}>
+            <SafeAreaView
+              edges={overlay ? ['top'] : ['top', 'bottom']}
+              style={{ flex: 1, backgroundColor: colors.surface }}
+            >
               <MarksProvider>
                 <MusicProvider>
-                  <Stack
-                    screenOptions={{
-                      headerShown: false,
-                      contentStyle: { backgroundColor: colors.background },
-                    }}
+                  <BottomOverlayHeight.Provider value={overlay ? Math.max(bottom, dockHeight) : 0}>
+                    <Stack
+                      screenOptions={{
+                        headerShown: false,
+                        contentStyle: { backgroundColor: colors.background },
+                      }}
+                    >
+                      <Stack.Screen name="index" />
+                      <Stack.Screen name="(tabs)" />
+                      <Stack.Screen name="movies/[movieId]" />
+                      <Stack.Screen name="[username]" />
+                      <Stack.Protected guard={session !== null}>
+                        <Stack.Screen name="chat/[chatId]/index" />
+                        <Stack.Screen name="chat/[chatId]/attachments" />
+                        <Stack.Screen name="compose" />
+                        <Stack.Screen name="settings/index" />
+                        <Stack.Screen name="settings/account" />
+                        <Stack.Screen name="settings/appearance" />
+                        <Stack.Screen name="settings/storage" />
+                      </Stack.Protected>
+                      <Stack.Screen name="post/[id]" />
+                      <Stack.Screen name="meme/[id]" />
+                      <Stack.Screen name="hn/index" />
+                      <Stack.Screen name="hn/[id]" />
+                      <Stack.Screen name="comments/[id]" />
+                      <Stack.Screen name="bookmarks" />
+                    </Stack>
+                  </BottomOverlayHeight.Provider>
+                  <View
+                    pointerEvents="box-none"
+                    style={overlay ? [styles.dock, { paddingBottom: bottom }] : undefined}
+                    onLayout={overlay ? (event) => setDockHeight(event.nativeEvent.layout.height) : undefined}
                   >
-                    <Stack.Screen name="index" />
-                    <Stack.Screen name="(tabs)" />
-                    <Stack.Screen name="movies/[movieId]" />
-                    <Stack.Screen name="[username]" />
-                    <Stack.Protected guard={session !== null}>
-                      <Stack.Screen name="chat/[chatId]/index" />
-                      <Stack.Screen name="chat/[chatId]/attachments" />
-                      <Stack.Screen name="compose" />
-                      <Stack.Screen name="settings/index" />
-                      <Stack.Screen name="settings/account" />
-                      <Stack.Screen name="settings/appearance" />
-                      <Stack.Screen name="settings/storage" />
-                    </Stack.Protected>
-                    <Stack.Screen name="post/[id]" />
-                    <Stack.Screen name="meme/[id]" />
-                    <Stack.Screen name="hn/index" />
-                    <Stack.Screen name="hn/[id]" />
-                    <Stack.Screen name="comments/[id]" />
-                    <Stack.Screen name="bookmarks" />
-                  </Stack>
+                    <BottomMiniPlayer />
+                    <Navigation />
+                  </View>
                 </MusicProvider>
               </MarksProvider>
-              <Navigation />
             </SafeAreaView>
           </KeyboardAvoidingView>
         </CallProvider>
@@ -110,4 +135,5 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   restoring: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, padding: 16 },
+  dock: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 1 },
 });

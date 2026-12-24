@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, usePathname } from 'expo-router';
+import { createContext, useContext } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useAppTheme } from './AppTheme';
 import { ChatAvatar } from './ChatAvatar';
@@ -13,6 +14,12 @@ const tabs = [
   ['/music', 'Music', 'musical-notes-outline'],
   ['/profile', 'Profile', 'person-outline'],
 ] as const;
+
+export const BottomOverlayHeight = createContext(0);
+
+export function useBottomOverlayHeight() {
+  return useContext(BottomOverlayHeight);
+}
 
 export function Navigation() {
   const { colors } = useAppTheme();
@@ -85,6 +92,7 @@ export function Navigation() {
 
 export function CreatePostButton() {
   const { session } = useSession();
+  const overlayHeight = useBottomOverlayHeight();
   return (
     <Pressable
       accessibilityRole="button"
@@ -92,7 +100,7 @@ export function CreatePostButton() {
       onPress={() => router.push(session ? '/compose' : '/profile')}
       style={({ pressed }) => ({
         position: 'absolute',
-        bottom: 10,
+        bottom: overlayHeight + 10,
         right: 20,
         backgroundColor: '#fff',
         borderRadius: 28,
