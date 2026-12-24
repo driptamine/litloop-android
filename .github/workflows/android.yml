@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  statuses: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -56,8 +57,11 @@ jobs:
           npx expo prebuild --platform android --clean --no-install
       - name: Assemble release APK
         working-directory: android
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: >
-          ./gradlew :app:assembleRelease --no-daemon --max-workers=2
+          python3 ../scripts/gradle-progress.py
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 --console=plain
           -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
           "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
       - name: Prepare APK for the existing release signature

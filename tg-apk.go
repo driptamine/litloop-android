@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -26,11 +27,18 @@ const (
 )
 
 var github = &http.Client{Timeout: 7 * time.Minute}
+var githubToken string
 
 type workflowRun struct {
-	Number     int    `json:"run_number"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
+	ID         int64     `json:"id"`
+	Attempt    int       `json:"run_attempt"`
+	SHA        string    `json:"head_sha"`
+	Created    time.Time `json:"created_at"`
+	Started    time.Time `json:"run_started_at"`
+	Updated    time.Time `json:"updated_at"`
+	Number     int       `json:"run_number"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
 }
 
 type asset struct {
@@ -45,6 +53,10 @@ func githubJSON(ctx context.Context, endpoint string, output any) (int, error) {
 		return 0, err
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("Cache-Control", "no-cache")
+	if githubToken != "" {
+		request.Header.Set("Authorization", "Bearer "+githubToken)
+	}
 	response, err := github.Do(request)
 	if err != nil {
 		return 0, err
@@ -60,30 +72,13 @@ func githubJSON(ctx context.Context, endpoint string, output any) (int, error) {
 }
 
 func awaitRelease(ctx context.Context, tag string) (string, asset, asset, error) {
-	if tag == "" {
-		var runs struct {
-			Items []workflowRun `json:"workflow_runs"`
-		}
-		_, err := githubJSON(ctx, repoAPI+"/actions/workflows/android.yml/runs?branch=main&per_page=1", &runs)
-		if err != nil {
-			return "", asset{}, asset{}, err
-		}
-		if len(runs.Items) == 0 {
-			return "", asset{}, asset{}, errors.New("no Android workflow runs found")
-		}
-		run := runs.Items[0]
-		if run.Status == "completed" && run.Conclusion != "success" {
-			return "", asset{}, asset{}, fmt.Errorf("Android build %d ended with %s", run.Number, run.Conclusion)
-		}
-		tag = fmt.Sprintf("android-%d-1", run.Number)
-	}
 	log.Printf("Waiting for signed GitHub release %s", tag)
 	for {
 		var release struct {
 			Draft  bool    `json:"draft"`
 			Assets []asset `json:"assets"`
 		}
-		_, err := githubJSON(ctx, repoAPI+"/releases/tags/"+url.PathEscape(tag), &release)
+		_, err := githubJSON(ctx, repoAPI+"/releases/tags/"+url.PathEscape(tag)+fmt.Sprintf("?check=%d", time.Now().Unix()/30), &release)
 		if err != nil {
 			return "", asset{}, asset{}, err
 		}
@@ -137,7 +132,7 @@ func download(ctx context.Context, file asset, destination io.Writer) error {
 	return nil
 }
 
-func uploadRelease(state, tag string) error {
+func uploadRelease(ctx context.Context, state, tag string) error {
 	lock, err := os.OpenFile(filepath.Join(state, "tg-apk.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return err
@@ -147,8 +142,6 @@ func uploadRelease(state, tag string) error {
 		return fmt.Errorf("another Telegram APK upload is running: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
-	defer cancel()
 	tag, apk, checksum, err := awaitRelease(ctx, tag)
 	if err != nil {
 		return err
@@ -205,32 +198,153 @@ func uploadRelease(state, tag string) error {
 	return command.Run()
 }
 
-func background(state, tag string) error {
-	executable, err := os.Executable()
+func latestBuild(ctx context.Context) (workflowRun, error) {
+	var result struct {
+		Items []workflowRun `json:"workflow_runs"`
+	}
+	_, err := githubJSON(ctx, repoAPI+"/actions/workflows/android.yml/runs?branch=main&per_page=1", &result)
 	if err != nil {
-		return err
+		return workflowRun{}, err
 	}
-	logPath := filepath.Join(state, "tg-apk.log")
-	output, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return err
+	if len(result.Items) == 0 {
+		return workflowRun{}, errors.New("no Android workflow runs found")
 	}
-	defer output.Close()
-	command := exec.Command(executable, "-worker", "-tag", tag)
-	command.Stdout = output
-	command.Stderr = output
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := command.Start(); err != nil {
-		return err
+	return result.Items[0], nil
+}
+
+func buildStep(ctx context.Context, run workflowRun) string {
+	var result struct {
+		Jobs []struct {
+			Steps []struct {
+				Name   string `json:"name"`
+				Status string `json:"status"`
+			} `json:"steps"`
+		} `json:"jobs"`
 	}
-	fmt.Printf("Telegram APK job started (PID %d). Log: %s\n", command.Process.Pid, logPath)
-	return command.Process.Release()
+	endpoint := fmt.Sprintf("%s/actions/runs/%d/attempts/%d/jobs", repoAPI, run.ID, run.Attempt)
+	if _, err := githubJSON(ctx, endpoint, &result); err != nil {
+		return run.Status
+	}
+	for _, job := range result.Jobs {
+		for _, step := range job.Steps {
+			if step.Status == "in_progress" {
+				return step.Name
+			}
+		}
+	}
+	return run.Status
+}
+
+func gradleLines(ctx context.Context, run workflowRun) string {
+	var result struct {
+		Statuses []struct {
+			Context string `json:"context"`
+			Count   string `json:"description"`
+		} `json:"statuses"`
+	}
+	_, err := githubJSON(ctx, repoAPI+"/commits/"+run.SHA+"/status", &result)
+	if err == nil {
+		name := fmt.Sprintf("litloop/gradle/%d/%d", run.ID, run.Attempt)
+		for _, status := range result.Statuses {
+			if status.Context == name && strings.Trim(status.Count, "0123456789") == "" && status.Count != "" {
+				return status.Count
+			}
+		}
+	}
+	return "—"
+}
+
+func elapsed(start, end time.Time) string {
+	seconds := max(0, int(end.Sub(start)/time.Second))
+	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
+}
+
+func watchBuild(ctx context.Context, run workflowRun) error {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	start := run.Created
+	if !run.Started.IsZero() {
+		start = run.Started
+	}
+	info, _ := os.Stdout.Stat()
+	terminal := info != nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb"
+	step, lines := run.Status, "—"
+	nextPoll := time.Time{}
+	for {
+		if !time.Now().Before(nextPoll) {
+			poll, cancel := context.WithTimeout(ctx, 12*time.Second)
+			_, err := githubJSON(poll, fmt.Sprintf("%s/actions/runs/%d", repoAPI, run.ID), &run)
+			if err != nil {
+				cancel()
+				return err
+			}
+			if !run.Started.IsZero() {
+				start = run.Started
+			}
+			step = run.Conclusion
+			if run.Status != "completed" {
+				step = buildStep(poll, run)
+			}
+			if step == "Assemble release APK" || lines != "—" || run.Status == "completed" {
+				lines = gradleLines(poll, run)
+			}
+			cancel()
+			nextPoll = time.Now().Add(30 * time.Second)
+			if !terminal || run.Status == "completed" {
+				end := time.Now()
+				if run.Status == "completed" && !run.Updated.IsZero() {
+					end = run.Updated
+				}
+				if terminal {
+					fmt.Print("\r\033[K")
+				}
+				fmt.Printf("GitHub #%d | %s | %s | Gradle lines: %s\n", run.Number, elapsed(start, end), step, lines)
+			}
+		}
+		if run.Status == "completed" {
+			if run.Conclusion != "success" {
+				return fmt.Errorf("Android build %d ended with %s", run.Number, run.Conclusion)
+			}
+			return nil
+		}
+		if terminal {
+			fmt.Printf("\r\033[K GitHub #%d | %s | %s | Gradle lines: %s", run.Number, elapsed(start, time.Now()), step, lines)
+		}
+		select {
+		case <-ctx.Done():
+			if terminal {
+				fmt.Println()
+			}
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func main() {
-	worker := flag.Bool("worker", false, "run the upload in the current process")
-	tag := flag.String("tag", "", "signed GitHub release tag (defaults to the latest Android build)")
+	tag := flag.String("tag", "", "download a specific signed release without monitoring the latest build")
+	statusOnly := flag.Bool("status", false, "show GitHub build progress without sending an APK")
 	flag.Parse()
+	app, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(app, 65*time.Minute)
+	defer cancel()
+	if token, err := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com").Output(); err == nil {
+		githubToken = strings.TrimSpace(string(token))
+	}
+	if *tag == "" || *statusOnly {
+		run, err := latestBuild(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := watchBuild(ctx, run); err != nil {
+			log.Fatal(err)
+		}
+		if *statusOnly {
+			return
+		}
+		*tag = fmt.Sprintf("android-%d-1", run.Number)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		log.Fatal(err)
@@ -239,12 +353,7 @@ func main() {
 	if err := os.MkdirAll(state, 0700); err != nil {
 		log.Fatal(err)
 	}
-	if *worker {
-		err = uploadRelease(state, *tag)
-	} else {
-		err = background(state, *tag)
-	}
-	if err != nil {
+	if err := uploadRelease(ctx, state, *tag); err != nil {
 		log.Fatal(err)
 	}
 }
