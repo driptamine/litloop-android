@@ -3,7 +3,7 @@ import type { Upload } from './api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { themedStyles, useAppTheme } from './AppTheme';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
@@ -19,10 +19,8 @@ import {
 } from 'react-native';
 
 import { getChatHistory, getMessages, resolveMediaUrl, sendMessage } from './api';
-import { useCalls } from './calls/CallContext';
-import type { CallKind } from './calls/types';
 import { ChatAvatar } from './ChatAvatar';
-import { getChatAvatarUrl, getChatTitle, isSavedChat } from './ChatRow';
+import { ChatHeader } from './ChatHeader';
 import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
 import { ChatWallpaper, readWallpaper } from './ChatWallpaper';
 import { messageMedia, type ChatAttachment } from './media';
@@ -30,7 +28,6 @@ import { ChatMiniPlayer } from './Music';
 import type { Chat, ChatUser, Message } from './types';
 
 const messageTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const lastSeenTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function mergeMessages(current: Message[], incoming: Message[]): Message[] {
   const byId = new Map(current.map((message) => [message.id, message]));
@@ -51,7 +48,6 @@ export function ChatWindow({ chat, account, onBack }: Props) {
       setWallpaper(readWallpaper());
     }, []),
   );
-  const { busy: callBusy, startCall } = useCalls();
   const { colors } = useAppTheme();
   const styles = useStyles();
 
@@ -111,27 +107,6 @@ export function ChatWindow({ chat, account, onBack }: Props) {
     }
   }
 
-  const title = getChatTitle(chat);
-  const avatar = getChatAvatarUrl(chat);
-  const saved = isSavedChat(chat);
-  const group = chat.chat_type === 'groupchat';
-  const lastSeen = Date.parse(chat.other_participant?.last_seen_at ?? '');
-  const username = chat.other_participant?.username || chat.username;
-  let subtitle = '';
-  if (group) subtitle = chat.participant_count ? `${chat.participant_count} members` : 'Group';
-  else if (!saved && Number.isFinite(lastSeen)) subtitle = `Last seen ${lastSeenTime.format(lastSeen)}`;
-  else if (!saved && username) subtitle = `@${username}`;
-
-  function openAttachments() {
-    Keyboard.dismiss();
-    router.push({ pathname: '/chat/[chatId]/attachments', params: { chatId: String(chat.id) } });
-  }
-
-  function call(kind: CallKind) {
-    Keyboard.dismiss();
-    startCall({ chatId: chat.id, kind, name: title, avatar });
-  }
-
   const composer = (
     <View style={styles.footer}>
       {sendError ? <Text style={styles.error}>Could not send message. {sendError}</Text> : null}
@@ -183,75 +158,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back to chats"
-          onPress={onBack}
-          style={styles.backButton}
-        >
-          <View style={styles.backArrow} />
-        </Pressable>
-        {username && !saved && !group ? (
-          <Link href={{ pathname: '/[username]', params: { username } }} asChild>
-            <Pressable accessibilityRole="link" accessibilityLabel={`Profile of ${username}`}>
-              <ChatAvatar label={title} uri={avatar} size={44} round />
-            </Pressable>
-          </Link>
-        ) : (
-          <ChatAvatar
-            label={title}
-            uri={avatar}
-            kind={saved ? 'saved' : group ? 'group' : 'person'}
-            size={44}
-            round={!saved}
-          />
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${title}, attachments`}
-          onPress={openAttachments}
-          style={styles.chatInfo}
-        >
-          <View style={styles.headerDetails}>
-            <Text style={styles.title} numberOfLines={1}>
-              {title}
-            </Text>
-            {subtitle ? (
-              <Text style={styles.subtitle} numberOfLines={1}>
-                {subtitle}
-              </Text>
-            ) : null}
-          </View>
-          <View style={styles.attachmentsArrow} />
-        </Pressable>
-        {chat.chat_type === 'direct' && !saved ? (
-          <View style={styles.callButtons}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Voice call"
-              disabled={callBusy}
-              onPress={() => call('voice')}
-              style={styles.callButton}
-            >
-              <Ionicons name="call-outline" size={22} color={callBusy ? colors.disabled : colors.accent} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Video call"
-              disabled={callBusy}
-              onPress={() => call('video')}
-              style={styles.callButton}
-            >
-              <Ionicons
-                name="videocam-outline"
-                size={24}
-                color={callBusy ? colors.disabled : colors.accent}
-              />
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+      <ChatHeader chat={chat} onBack={onBack} />
       <ChatMiniPlayer />
       <View style={styles.history}>
         <ChatWallpaper choice={wallpaper} background={colors.background} />
@@ -405,39 +312,6 @@ function MessageBubble({
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.surface },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      minHeight: 57,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
-    },
-    backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    backArrow: {
-      width: 11,
-      height: 11,
-      borderLeftWidth: 2,
-      borderBottomWidth: 2,
-      borderColor: colors.accent,
-      transform: [{ rotate: '45deg' }],
-    },
-    chatInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 8 },
-    callButtons: { flexDirection: 'row', alignItems: 'center' },
-    callButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    attachmentsArrow: {
-      width: 9,
-      height: 9,
-      borderRightWidth: 2,
-      borderTopWidth: 2,
-      borderColor: colors.muted,
-      transform: [{ rotate: '45deg' }],
-    },
-    headerDetails: { flex: 1, minWidth: 0, gap: 2 },
-    title: { color: colors.text, fontSize: 17, fontWeight: '700' },
-    subtitle: { color: colors.secondary, fontSize: 13 },
     history: { flex: 1, backgroundColor: colors.background },
     historyItems: { paddingHorizontal: 16, paddingVertical: 14 },
     emptyHistory: { flexGrow: 1, justifyContent: 'center' },

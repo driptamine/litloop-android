@@ -22,12 +22,14 @@ module.exports = function withTransparentAndroidNavigation(config) {
   @Suppress("DEPRECATION")
   private fun applyTransparentNavigationBar() {
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.statusBarColor = android.graphics.Color.TRANSPARENT
     window.navigationBarColor = android.graphics.Color.TRANSPARENT
     if (android.os.Build.VERSION.SDK_INT >= 28) {
       window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
     }
     if (android.os.Build.VERSION.SDK_INT >= 29) {
       window.isNavigationBarContrastEnforced = false
+      window.isStatusBarContrastEnforced = false
     }
   }`);
     return mod;
