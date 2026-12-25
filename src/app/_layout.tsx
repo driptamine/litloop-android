@@ -49,7 +49,8 @@ function RootStack() {
   const path = usePathname();
   const { bottom } = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(0);
-  const overlay = Platform.OS === 'android' && (path === '/feed' || path === '/fyp');
+  const overlay =
+    Platform.OS === 'android' && ['/feed', '/fyp', '/chat', '/music', '/profile', '/my-music'].includes(path);
 
   return (
     <ThemeProvider value={navigationThemes[mode]}>
@@ -92,6 +93,7 @@ function RootStack() {
                         <Stack.Screen name="chat/[chatId]/index" />
                         <Stack.Screen name="chat/[chatId]/attachments" />
                         <Stack.Screen name="compose" />
+                        <Stack.Screen name="my-music" />
                         <Stack.Screen name="settings/index" />
                         <Stack.Screen name="settings/account" />
                         <Stack.Screen name="settings/appearance" />

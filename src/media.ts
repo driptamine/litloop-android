@@ -5,6 +5,7 @@ export type MediaCategory = 'photo' | 'video' | 'track';
 
 export type MediaItem = {
   id: string;
+  trackId?: number;
   category: MediaCategory;
   title: string;
   detail?: string;
@@ -13,6 +14,7 @@ export type MediaItem = {
   duration?: number;
   voice?: boolean;
   sources: string[];
+  reload?: (signal: AbortSignal) => Promise<MediaItem | undefined>;
 };
 
 export type ChatAttachment = MediaItem & { messageId: number };
@@ -54,6 +56,12 @@ export function readMedia(value: unknown, id: string, category?: MediaCategory):
 
   return {
     id,
+    trackId:
+      category === 'track' &&
+      Number.isSafeInteger(Number(entry.pk ?? entry.id)) &&
+      Number(entry.pk ?? entry.id) > 0
+        ? Number(entry.pk ?? entry.id)
+        : undefined,
     category: kind,
     artistImage: resolveMediaUrl(artistImage),
     voice: entry.type === 'voice',

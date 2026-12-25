@@ -24,7 +24,8 @@ import { getProfileTracks, uploadLibraryTrack, type Upload } from './api';
 import { useAppTheme } from './AppTheme';
 import { PhoneMusic } from './PhoneMusic';
 import { readMedia } from './media';
-import { clock, TrackCoverButton } from './Music';
+import { clock, TrackCoverButton, TrackRow } from './Music';
+import { useBottomOverlayHeight } from './Navigation';
 import { useSession } from './Session';
 import { usePagedList } from './usePagedList';
 
@@ -556,18 +557,19 @@ function GalleryResults({
   );
 }
 
-function MyTracks({
+export function MyTracks({
   username,
-  files,
-  disabled,
+  files = [],
+  disabled = false,
   toggle,
 }: {
   username: string;
-  files: Upload[];
-  disabled: boolean;
-  toggle: (item: Upload) => void;
+  files?: Upload[];
+  disabled?: boolean;
+  toggle?: (item: Upload) => void;
 }) {
   const { colors } = useAppTheme();
+  const overlayHeight = useBottomOverlayHeight();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   useEffect(() => {
@@ -608,6 +610,7 @@ function MyTracks({
       <FlatList
         data={items}
         style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: toggle ? 0 : overlayHeight + 12 }}
         keyExtractor={(item) => item.id}
         onEndReached={loadMore}
         onEndReachedThreshold={0.6}
@@ -621,6 +624,7 @@ function MyTracks({
         }
         ListFooterComponent={<ListStatus loading={loading} failed={failedPage !== null} retry={retry} />}
         renderItem={({ item }) => {
+          if (!toggle) return <TrackRow item={item} coverButton queue={items} />;
           const selected = files.some((file) => file.trackId === item.trackId);
           return (
             <View style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
@@ -640,7 +644,7 @@ function MyTracks({
                 }
                 style={{ flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
               >
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
                   <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
                     {item.title}
                   </Text>

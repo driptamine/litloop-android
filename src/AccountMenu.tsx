@@ -26,6 +26,7 @@ export function AccountMenu() {
       icon: account ? 'person-outline' : 'log-in-outline',
     },
     { href: '/hn', label: 'Hacker News', icon: 'newspaper-outline' },
+    ...(account ? [{ href: '/my-music', label: 'My Music', icon: 'musical-notes-outline' } as const] : []),
     ...(account ? [{ href: '/bookmarks', label: 'Bookmarks', icon: 'bookmark-outline' } as const] : []),
   ] as const;
 
@@ -40,7 +41,13 @@ export function AccountMenu() {
         <Ionicons name="menu" size={27} color={colors.text} />
       </Pressable>
       {open && (
-        <Modal animationType="fade" transparent onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
+        <Modal
+          animationType="fade"
+          transparent
+          onRequestClose={close}
+          statusBarTranslucent
+          navigationBarTranslucent
+        >
           <View style={styles.backdrop} accessibilityViewIsModal>
             <Pressable accessibilityLabel="Close menu" style={StyleSheet.absoluteFill} onPress={close} />
             <SafeAreaView edges={['top', 'bottom', 'left']} style={styles.drawer}>

@@ -4,9 +4,11 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountOptions } from './AccountOptions';
 import { themedStyles } from './AppTheme';
+import { useBottomOverlayHeight } from './Navigation';
 
 export function SignIn() {
   const styles = useStyles();
+  const overlayHeight = useBottomOverlayHeight();
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
@@ -17,7 +19,7 @@ export function SignIn() {
         </Text>
         <SearchButton />
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: overlayHeight + 16 }]}>
         <AccountOptions />
       </ScrollView>
     </SafeAreaView>

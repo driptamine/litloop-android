@@ -258,8 +258,11 @@ async function prepareMedia(files: Upload[], session: ApiSession, progress?: (me
 
 export function uploadLibraryTrack(item: Upload) {
   if (!apiSession) throw new HttpError(401);
-  return uploadMedia({ ...item, kind: 'track' }, apiSession);
+  if (item.kind !== 'track') throw new Error('Choose an audio track.');
+  return uploadMedia(item, apiSession);
 }
+
+export const getTrack = (id: number, signal: AbortSignal) => req<unknown>(`/tracks/${id}`, { signal });
 
 export async function createPost(description: string, files: Upload[], progress?: (message: string) => void) {
   const session = apiSession;

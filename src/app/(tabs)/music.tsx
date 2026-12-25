@@ -7,6 +7,7 @@ import { useAppTheme } from '../../AppTheme';
 import { readMedia } from '../../media';
 import { TrackRow } from '../../Music';
 import { usePagedList } from '../../usePagedList';
+import { useBottomOverlayHeight } from '../../Navigation';
 
 export default function MusicScreen() {
   const { colors } = useAppTheme();
@@ -50,6 +51,7 @@ export default function MusicScreen() {
 
 function Catalog({ query }: { query: string }) {
   const { colors } = useAppTheme();
+  const overlayHeight = useBottomOverlayHeight();
   const getPage = useCallback(
     async (page: number, signal: AbortSignal) => {
       const result = await getTracks(query, page, signal);
@@ -71,7 +73,7 @@ function Catalog({ query }: { query: string }) {
       keyboardShouldPersistTaps="handled"
       refreshing={refreshing}
       onRefresh={refresh}
-      contentContainerStyle={{ gap: 5 }}
+      contentContainerStyle={{ gap: 5, paddingBottom: overlayHeight + 12 }}
       renderItem={({ item }) => <TrackRow item={item} coverButton queue={items} />}
       ListEmptyComponent={
         !loading && failedPage === null ? (

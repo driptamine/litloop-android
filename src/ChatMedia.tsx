@@ -43,7 +43,10 @@ export function ChatMediaPreview({
         item={item}
         prepare={() => {
           void warmChatCache(target);
-          return withChatCache(item, target);
+          return {
+            ...withChatCache(item, target),
+            reload: (signal: AbortSignal) => refreshChatMedia(chatId, item, signal),
+          };
         }}
       />
     );

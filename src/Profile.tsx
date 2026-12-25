@@ -15,10 +15,12 @@ import { PostCard } from './PostCard';
 import { useSession } from './Session';
 import type { Post, UserProfile } from './types';
 import { usePagedList } from './usePagedList';
+import { useBottomOverlayHeight } from './Navigation';
 
 export function Profile({ username, ownTab = false }: { username: string; ownTab?: boolean }) {
   const { colors } = useAppTheme();
   const styles = useStyles();
+  const overlayHeight = useBottomOverlayHeight();
   const { session, setChats } = useSession();
   const [profile, setProfile] = useState<UserProfile | null>();
   const [posts, setPosts] = useState<Post[]>();
@@ -135,7 +137,7 @@ export function Profile({ username, ownTab = false }: { username: string; ownTab
         <FlatList
           data={posts}
           extraData={activeMediaId}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: overlayHeight + 14 }]}
           keyExtractor={post => String(post.id)}
           ListHeaderComponent={header}
           ListEmptyComponent={postError ? <Retry message="Could not load posts." onPress={retry} />
@@ -161,6 +163,7 @@ function Tracks({ username, header, activeMediaId, onPlayMedia }: {
 }) {
   const { colors } = useAppTheme();
   const styles = useStyles();
+  const overlayHeight = useBottomOverlayHeight();
   const getPage = useCallback(async (page: number, signal: AbortSignal) => {
     const result = await getProfileTracks(username, page, signal);
     const items = result.tracks.flatMap(track => {
@@ -175,7 +178,7 @@ function Tracks({ username, header, activeMediaId, onPlayMedia }: {
     <FlatList
       data={items}
       extraData={activeMediaId}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: overlayHeight + 14 }]}
       keyExtractor={item => item.id}
       ListHeaderComponent={header}
       onEndReached={loadMore}

@@ -6,6 +6,7 @@ import { listChatFolders, saveChatFolders } from './api';
 import { themedStyles } from './AppTheme';
 import { ChatRow, isSavedChat } from './ChatRow';
 import type { Chat, ChatFolder } from './types';
+import { useBottomOverlayHeight } from './Navigation';
 
 const emojiChoices = ['❤️', '🔥', '⭐', '📌', '💼', '📚', '🎮', '🎵', '🎬', '👥', '🎨', '💬'];
 const defaultFolders = emojiChoices.slice(0, 8).map((emoji) => ({ emoji, chat_ids: [] }));
@@ -18,6 +19,7 @@ export function ChatConversationList({
   chatLoadFailed: boolean;
 }) {
   const styles = useStyles();
+  const overlayHeight = useBottomOverlayHeight();
   const [folders, setFolders] = useState<ChatFolder[]>();
   const [selected, setSelected] = useState<number | null>(null);
   const [draft, setDraft] = useState<ChatFolder>();
@@ -160,7 +162,7 @@ export function ChatConversationList({
       <FlatList
         data={visible}
         keyExtractor={(chat) => String(chat.id)}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: 10 + overlayHeight }]}
         ListHeaderComponent={
           savedChat && !activeFolder ? (
             <ChatRow chat={savedChat} onPress={() => openChat(savedChat)} />

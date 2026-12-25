@@ -4,12 +4,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
 import { useIsFocused, usePathname } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { AppState, Platform, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppTheme } from './AppTheme';
 import { PlayGlyph } from './PlayGlyph';
 import { useSession } from './Session';
 import type { MediaItem } from './media';
+import { musicSourceExpired, refreshMusicSource } from './musicSource';
 
 const Music = createContext<{
   track?: MediaItem;
@@ -21,6 +22,9 @@ const Music = createContext<{
   previous: () => void;
   pause: () => void;
   close: () => void;
+  togglePlayback: () => void;
+  recover: () => void;
+  error?: string;
 } | null>(null);
 
 export function MusicProvider({ children }: { children: ReactNode }) {
@@ -29,67 +33,163 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const [track, setTrack] = useState<MediaItem>();
   const [queue, setQueue] = useState<MediaItem[]>([]);
   const [index, setIndex] = useState(-1);
+  const [error, setError] = useState<string>();
   const sequence = useRef<{ items: MediaItem[]; index: number }>({ items: [], index: -1 });
   const playRequest = useRef(0);
+  const pending = useRef<AbortController | undefined>(undefined);
+  const loadingListener = useRef<{ remove(): void } | undefined>(undefined);
+  const watch = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const position = useRef(0);
+  const needsRecovery = useRef(false);
+
+  const cancelPending = useCallback(() => {
+    playRequest.current++;
+    pending.current?.abort();
+    loadingListener.current?.remove();
+    loadingListener.current = undefined;
+    clearTimeout(watch.current);
+  }, []);
 
   const pause = useCallback(() => {
-    playRequest.current++;
+    cancelPending();
     player.pause();
-  }, [player]);
+  }, [cancelPending, player]);
 
   useEffect(() => {
-    if (busy) {
-      playRequest.current++;
-      player.pause();
-    }
-  }, [busy, player]);
+    if (busy) pause();
+  }, [busy, pause]);
 
-  useEffect(
-    () => () => {
-      playRequest.current++;
-    },
-    [],
-  );
+  useEffect(() => {
+    const updates = player.addListener('playbackStatusUpdate', (status) => {
+      if (status.isLoaded && Number.isFinite(status.currentTime)) position.current = status.currentTime;
+    });
+    let backgroundAt = 0;
+    const lifecycle = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        backgroundAt = Date.now();
+      } else if (
+        backgroundAt &&
+        Date.now() - backgroundAt > 60_000 &&
+        (!player.playing || !player.isLoaded || player.currentStatus.error)
+      ) {
+        needsRecovery.current = true;
+      }
+    });
+    return () => {
+      cancelPending();
+      updates.remove();
+      lifecycle.remove();
+    };
+  }, [cancelPending, player]);
 
-  async function play(item: MediaItem, list?: MediaItem[]) {
+  async function start(item: MediaItem, list?: MediaItem[], resumeAt = 0, force = false) {
     if (!item.sources.length || busy) return;
-    const request = ++playRequest.current;
+    cancelPending();
+    const request = playRequest.current;
+    const controller = new AbortController();
+    pending.current = controller;
+    setError(undefined);
+    watch.current = setTimeout(() => {
+      if (request !== playRequest.current) return;
+      controller.abort();
+      needsRecovery.current = true;
+      setError('The track could not be refreshed. Tap play to retry.');
+    }, 15_000);
     try {
       await setAudioModeAsync({
         shouldPlayInBackground: true,
         playsInSilentMode: true,
         interruptionMode: 'doNotMix',
       });
+      const fresh = await refreshMusicSource(item, controller.signal, force);
+      if (request !== playRequest.current || controller.signal.aborted) return;
+      clearTimeout(watch.current);
+      const candidates = list?.filter((entry) => entry.sources.length);
+      const items = candidates?.length
+        ? [...new Map(candidates.map((entry) => [entry.id, entry])).values()]
+        : [...sequence.current.items];
+      let target = items.findIndex((entry) => entry.id === fresh.id);
+      if (target < 0) {
+        items.push(fresh);
+        target = items.length - 1;
+      } else items[target] = fresh;
+      sequence.current = { items, index: target };
+      setQueue(items);
+      setIndex(target);
+      setTrack(fresh);
+      player.pause();
+      let ready = false;
+      loadingListener.current = player.addListener('playbackStatusUpdate', (status) => {
+        if (!status.isLoaded || ready || request !== playRequest.current) return;
+        ready = true;
+        loadingListener.current?.remove();
+        loadingListener.current = undefined;
+        const seek = resumeAt > 0 ? Math.min(resumeAt, Math.max(0, status.duration - 0.2)) : 0;
+        void player
+          .seekTo(seek)
+          .then(() => {
+            if (request === playRequest.current) player.play();
+          })
+          .catch(() => {
+            if (request === playRequest.current) setError('Could not resume this track. Tap play to retry.');
+          });
+      });
+      position.current = resumeAt;
+      needsRecovery.current = false;
+      player.replace(fresh.sources[0]);
+      if (Platform.OS !== 'web') {
+        player.setActiveForLockScreen(
+          true,
+          { title: fresh.title, artist: fresh.detail, artworkUrl: fresh.poster || fresh.artistImage },
+          { showSeekBackward: true, showSeekForward: true },
+        );
+      }
+      if (!resumeAt) player.play();
+      watch.current = setTimeout(() => {
+        if (
+          request !== playRequest.current ||
+          (player.playing && player.isLoaded && !player.currentStatus.error)
+        )
+          return;
+        needsRecovery.current = true;
+        setError('Could not start playback. Tap play to retry.');
+      }, 12_000);
     } catch {
-      // Foreground playback can still work if the system audio session cannot be configured.
+      if (request === playRequest.current && !controller.signal.aborted) {
+        needsRecovery.current = true;
+        setError('Could not load this track. Check your connection and tap play to retry.');
+      }
     }
-    if (request !== playRequest.current) return;
-    const candidates = list?.filter((entry) => entry.sources.length);
-    const items = candidates?.length
-      ? [...new Map(candidates.map((entry) => [entry.id, entry])).values()]
-      : [...sequence.current.items];
-    let position = items.findIndex((entry) => entry.id === item.id);
-    if (position < 0) {
-      items.push(item);
-      position = items.length - 1;
-    } else items[position] = item;
-    sequence.current = { items, index: position };
-    setQueue(items);
-    setIndex(position);
-    player.replace(item.sources[0]);
-    if (Platform.OS !== 'web') {
-      player.setActiveForLockScreen(
-        true,
-        {
-          title: item.title,
-          artist: item.detail,
-          artworkUrl: item.poster || item.artistImage,
-        },
-        { showSeekBackward: true, showSeekForward: true },
-      );
+  }
+
+  function play(item: MediaItem, list?: MediaItem[]) {
+    void start(item, list);
+  }
+
+  function recover() {
+    const item = sequence.current.items[sequence.current.index];
+    if (item) void start(item, undefined, position.current, true);
+  }
+
+  function togglePlayback() {
+    const item = sequence.current.items[sequence.current.index];
+    if (!item || busy) return;
+    if (player.playing && !player.currentStatus.error && !needsRecovery.current) {
+      pause();
+      return;
     }
+    if (
+      needsRecovery.current ||
+      error ||
+      player.currentStatus.error ||
+      !player.isLoaded ||
+      item.sources.some((source) => musicSourceExpired(source))
+    ) {
+      recover();
+      return;
+    }
+    if (player.duration && player.currentTime >= player.duration) void player.seekTo(0);
     player.play();
-    setTrack(item);
   }
 
   function close() {
@@ -97,26 +197,43 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (Platform.OS !== 'web') player.setActiveForLockScreen(false);
     player.replace(null);
     setTrack(undefined);
+    setError(undefined);
     sequence.current = { items: [], index: -1 };
     setQueue([]);
     setIndex(-1);
+    position.current = 0;
   }
 
   function next() {
     const current = sequence.current;
     const item = current.items[current.index + 1];
-    if (item) void play(item);
+    if (item) play(item);
   }
 
   function previous() {
     const current = sequence.current;
     const item = current.items[current.index - 1];
-    if (item) void play(item);
+    if (item) play(item);
     else void player.seekTo(0);
   }
 
   return (
-    <Music.Provider value={{ track, player, play, pause, close, queue, index, next, previous }}>
+    <Music.Provider
+      value={{
+        track,
+        player,
+        play,
+        pause,
+        close,
+        queue,
+        index,
+        next,
+        previous,
+        togglePlayback,
+        recover,
+        error,
+      }}
+    >
       {track && <PlaybackFallback key={track.id} track={track} player={player} />}
       {track && <QueueCompletion key={track.id} player={player} next={next} />}
       {children}
@@ -145,12 +262,6 @@ export function clock(time: number) {
   return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
 }
 
-function toggle(player: AudioPlayer) {
-  if (player.playing) return player.pause();
-  if (player.duration && player.currentTime >= player.duration) void player.seekTo(0);
-  player.play();
-}
-
 export function Timeline({ player, aligned = false }: { player: AudioPlayer; aligned?: boolean }) {
   const { colors } = useAppTheme();
   const { currentTime, duration } = useAudioPlayerStatus(player);
@@ -166,29 +277,33 @@ export function Timeline({ player, aligned = false }: { player: AudioPlayer; ali
   const target = reached ? currentTime : (pending ?? currentTime);
   const limit = Number.isFinite(duration) && duration > 0 ? duration : 0;
   return (
-    <View>
-      <Slider
-        accessibilityLabel="Seek"
-        style={{ height: 32, marginHorizontal: aligned && Platform.OS === 'android' ? -16 : -6 }}
-        minimumValue={0}
-        maximumValue={limit || 1}
-        disabled={!limit}
-        value={drag?.start ?? target}
-        thumbTintColor={colors.text}
-        minimumTrackTintColor={colors.text}
-        maximumTrackTintColor={colors.disabled}
-        onSlidingStart={(time) => {
-          setPending(undefined);
-          setDrag({ start: target, time });
-        }}
-        onValueChange={(time) => setDrag((previous) => (previous ? { ...previous, time } : previous))}
-        onSlidingComplete={(time) => {
-          setDrag(undefined);
-          setPending(time);
-          void player.seekTo(time).catch(() => setPending((value) => (value === time ? undefined : value)));
-        }}
-      />
-      <Text style={{ fontSize: 11, color: colors.secondary, fontVariant: ['tabular-nums'] }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Slider
+          accessibilityLabel="Seek"
+          style={{ height: 32, marginHorizontal: aligned && Platform.OS === 'android' ? -16 : -6 }}
+          minimumValue={0}
+          maximumValue={limit || 1}
+          disabled={!limit}
+          value={drag?.start ?? target}
+          thumbTintColor={colors.text}
+          minimumTrackTintColor={colors.text}
+          maximumTrackTintColor={colors.disabled}
+          onSlidingStart={(time) => {
+            setPending(undefined);
+            setDrag({ start: target, time });
+          }}
+          onValueChange={(time) => setDrag((previous) => (previous ? { ...previous, time } : previous))}
+          onSlidingComplete={(time) => {
+            setDrag(undefined);
+            setPending(time);
+            void player.seekTo(time).catch(() => setPending((value) => (value === time ? undefined : value)));
+          }}
+        />
+      </View>
+      <Text
+        style={{ fontSize: 11, color: colors.secondary, fontVariant: ['tabular-nums'], textAlign: 'right' }}
+      >
         {clock(drag?.time ?? target)} / {clock(limit)}
       </Text>
     </View>
@@ -197,11 +312,12 @@ export function Timeline({ player, aligned = false }: { player: AudioPlayer; ali
 
 function Transport({ player, size = 22 }: { player: AudioPlayer; size?: number }) {
   const { playing } = useAudioPlayerStatus(player);
+  const music = useContext(Music)!;
   return (
     <Pressable
       accessibilityLabel={playing ? 'Pause' : 'Play'}
       hitSlop={5}
-      onPress={() => toggle(player)}
+      onPress={music.togglePlayback}
       style={{
         borderRadius: 50,
         backgroundColor: '#fff',
@@ -245,12 +361,19 @@ function Artwork({ track, size }: { track: MediaItem; size: number }) {
 function PlaybackFallback({ track, player }: { track: MediaItem; player: AudioPlayer }) {
   const { error } = useAudioPlayerStatus(player);
   const source = useRef(0);
+  const refreshed = useRef(false);
+  const music = useContext(Music)!;
   useEffect(() => {
-    if (!error || !track.sources[source.current + 1]) return;
-    player.replace(track.sources[source.current + 1]);
-    player.play();
-    source.current++;
-  }, [error, player, track]);
+    if (!error) return;
+    if (track.sources[source.current + 1]) {
+      source.current++;
+      player.replace(track.sources[source.current]);
+      player.play();
+    } else if (!refreshed.current) {
+      refreshed.current = true;
+      music.recover();
+    }
+  }, [error, player, track, music]);
   return null;
 }
 
@@ -379,7 +502,11 @@ function NowPlaying({
                 />
               </Pressable>
             </View>
-            {error && <Text style={{ color: colors.error }}>Could not play this track.</Text>}
+            {(error || music.error) && (
+              <Text style={{ color: colors.error }}>
+                {music.error || 'Could not play this track. Tap play to retry.'}
+              </Text>
+            )}
             <Text style={{ color: colors.text, fontWeight: '700', fontSize: 17 }}>
               Queue · {music.queue.length}
             </Text>
@@ -432,15 +559,13 @@ export function TrackCoverButton({
   disabled?: boolean;
   queue?: MediaItem[];
 }) {
-  const { track, player, play } = useContext(Music)!;
+  const { track, play, togglePlayback } = useContext(Music)!;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Play or pause ${item.title}`}
       disabled={disabled || !item.sources.length}
-      onPress={() =>
-        item.id === track?.id && !player.currentStatus.error ? toggle(player) : play(item, queue)
-      }
+      onPress={() => (item.id === track?.id ? togglePlayback() : play(item, queue))}
     >
       <Artwork key={item.poster || item.artistImage} track={item} size={44} />
     </Pressable>
@@ -458,70 +583,75 @@ export function TrackRow({
   coverButton?: boolean;
   queue?: MediaItem[];
 }) {
-  const { track, player, play } = useContext(Music)!;
+  const { track, player, play, togglePlayback } = useContext(Music)!;
   const { colors } = useAppTheme();
   const current = item.id === track?.id;
-  const press = () =>
-    current && !player.currentStatus.error ? toggle(player) : play(prepare?.() ?? item, queue);
+  const press = () => (current ? togglePlayback() : play(prepare?.() ?? item, queue));
   return (
     <View
       style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
+        gap: 4,
         paddingHorizontal: 10,
-        minHeight: 70,
+        paddingVertical: 8,
         borderRadius: 12,
         backgroundColor: colors.surfaceMuted,
       }}
     >
-      {coverButton ? (
-        <TrackCoverButton item={item} queue={queue} />
-      ) : (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        {coverButton ? (
+          <TrackCoverButton item={item} queue={queue} />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={item.title}
+            onPress={press}
+            disabled={!item.sources.length}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              overflow: 'hidden',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: '#fff',
+              borderWidth: 1,
+              borderColor: '#ddd',
+            }}
+          >
+            {item.poster && (
+              <Image
+                source={{ uri: item.poster }}
+                style={{ position: 'absolute', width: 44, height: 44, opacity: 0.22 }}
+              />
+            )}
+            {current ? (
+              <ActiveIcon player={player} />
+            ) : (
+              <PlayGlyph playing={false} size={20} color="#121212" />
+            )}
+          </Pressable>
+        )}
         <Pressable
-          accessibilityLabel={item.title}
+          accessibilityRole="button"
           onPress={press}
           disabled={!item.sources.length}
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            overflow: 'hidden',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: '#fff',
-            borderWidth: 1,
-            borderColor: '#ddd',
-          }}
+          style={{ flex: 1, minHeight: 44, justifyContent: 'center', gap: 3 }}
         >
-          {item.poster && (
-            <Image
-              source={{ uri: item.poster }}
-              style={{ position: 'absolute', width: 44, height: 44, opacity: 0.22 }}
-            />
-          )}
-          {current ? <ActiveIcon player={player} /> : <PlayGlyph playing={false} size={20} color="#121212" />}
-        </Pressable>
-      )}
-      <View style={{ flex: 1, paddingRight: 5 }}>
-        <Pressable onPress={press}>
           <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>
             {item.title}
           </Text>
-          {!current && (
-            <Text numberOfLines={1} style={{ color: colors.secondary }}>
-              {item.sources.length ? item.detail || 'Audio' : 'Unavailable'}
-            </Text>
-          )}
-        </Pressable>
-        {current ? (
-          <Timeline player={player} aligned />
-        ) : (
-          <Text style={{ fontSize: 11, color: colors.muted }}>
-            {item.duration ? '0:00 / ' + clock(item.duration) : ''}
+          <Text numberOfLines={1} style={{ color: colors.secondary }}>
+            {item.sources.length ? item.detail || 'Audio' : 'Unavailable'}
           </Text>
-        )}
+        </Pressable>
       </View>
+      {current ? (
+        <Timeline key={item.id} player={player} aligned />
+      ) : (
+        <Text style={{ fontSize: 11, color: colors.muted, textAlign: 'right' }}>
+          {item.duration ? clock(item.duration) : ''}
+        </Text>
+      )}
     </View>
   );
 }
