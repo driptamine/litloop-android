@@ -19,7 +19,6 @@ import {
 } from 'react-native';
 
 import { getChatHistory, getMessages, resolveMediaUrl, sendMessage } from './api';
-import { ChatAvatar } from './ChatAvatar';
 import { ChatHeader } from './ChatHeader';
 import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
 import { ChatWallpaper, readWallpaper } from './ChatWallpaper';
@@ -241,16 +240,12 @@ function MessageBubble({
   const styles = useStyles();
   const { width } = useWindowDimensions();
   const mine = account?.id != null && message.user_id === account.id;
-  const sender = message.username || (mine ? account.username : 'User') || 'You';
-  const avatar = resolveMediaUrl(message.avatar) ?? (mine ? resolveMediaUrl(account.avatar) : undefined);
   const timestamp = Date.parse(message.created_at);
   const media = messageMedia(message);
 
   return (
     <View style={[styles.messageRow, mine && styles.myRow]}>
-      <ChatAvatar label={sender} uri={avatar} size={28} round />
       <View style={[styles.bubble, mine && styles.myBubble]}>
-        {!mine && <Text style={styles.sender}>{sender}</Text>}
         {message.reply_to_message && (
           <View style={[styles.quote, mine && styles.myQuote]}>
             {message.reply_to_message.username ? (
@@ -323,12 +318,12 @@ const useStyles = themedStyles((colors) =>
       alignSelf: 'stretch',
       flexDirection: 'row',
       alignItems: 'flex-end',
-      gap: 8,
       marginVertical: 4,
     },
     myRow: { flexDirection: 'row-reverse' },
     bubble: {
       maxWidth: '78%',
+      minWidth: 76,
       paddingVertical: 8,
       paddingHorizontal: 13,
       borderRadius: 18,
@@ -336,7 +331,6 @@ const useStyles = themedStyles((colors) =>
       gap: 3,
     },
     myBubble: { backgroundColor: colors.action },
-    sender: { color: colors.positive, fontSize: 12, fontWeight: '600' },
     messageText: { color: colors.text, fontSize: 15, lineHeight: 21 },
     myText: { color: colors.onAction },
     messageMedia: { gap: 5, paddingVertical: 3 },
@@ -351,9 +345,28 @@ const useStyles = themedStyles((colors) =>
     myQuote: { borderLeftColor: colors.actionDetail, backgroundColor: colors.actionPressed },
     quoteName: { color: colors.positive, fontSize: 12, fontWeight: '600' },
     quoteText: { color: colors.body, fontSize: 12 },
-    messageMeta: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 5 },
-    time: { color: colors.secondary, fontSize: 11 },
-    myTime: { color: colors.actionDetail, fontSize: 11 },
+    messageMeta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      alignSelf: 'stretch',
+      gap: 5,
+      marginTop: 2,
+    },
+    time: {
+      color: colors.secondary,
+      fontSize: 11,
+      lineHeight: 14,
+      textAlign: 'right',
+      includeFontPadding: false,
+    },
+    myTime: {
+      color: colors.actionDetail,
+      fontSize: 11,
+      lineHeight: 14,
+      textAlign: 'right',
+      includeFontPadding: false,
+    },
     footer: {
       paddingTop: 8,
       paddingHorizontal: 12,
