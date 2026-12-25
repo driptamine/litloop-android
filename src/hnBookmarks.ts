@@ -1,5 +1,5 @@
 import { File, Paths } from 'expo-file-system';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
 type Bookmark = { id: number; title: string };
@@ -18,7 +18,14 @@ function read(): Bookmark[] {
     return [];
   }
 }
-let bookmarks = read();
+let bookmarks: Bookmark[] = [];
+let hydrated = false;
+function hydrate() {
+  if (hydrated) return;
+  hydrated = true;
+  bookmarks = read();
+  listeners.forEach((listener) => listener());
+}
 const subscribe = (change: () => void) => {
   listeners.add(change);
   return () => {
@@ -27,10 +34,13 @@ const subscribe = (change: () => void) => {
 };
 const snapshot = () => bookmarks;
 export function useHnBookmarks() {
+  useEffect(hydrate, []);
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 export function toggleHnBookmark(id: number, title: string) {
+  hydrate();
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid Hacker News item');
   const next = bookmarks.some((item) => item.id === id)
     ? bookmarks.filter((item) => item.id !== id)
     : [{ id, title }, ...bookmarks];

@@ -624,7 +624,7 @@ function MyTracks({
           const selected = files.some((file) => file.trackId === item.trackId);
           return (
             <View style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
-              <TrackCoverButton item={item} disabled={disabled} />
+              <TrackCoverButton item={item} disabled={disabled} queue={items} />
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected }}

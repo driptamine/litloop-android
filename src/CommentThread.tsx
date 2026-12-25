@@ -18,63 +18,11 @@ import { ChatAvatar } from './ChatAvatar';
 import { MediaPreview, MediaViewer } from './MediaView';
 import { readMedia, type MediaItem } from './media';
 import { TrackRow } from './Music';
+import { flattenComments } from './commentTree';
+import { ThreadLines, indentWidth, maxIndent, rowPadding } from './ThreadLines';
 import { useSession } from './Session';
 
-type TreeEntry = {
-  row: Comment;
-  depth: number;
-  continuing: { level: number; id: number }[];
-  hasNextSibling: boolean;
-  parentId?: number;
-};
-type ThreadRow = TreeEntry & { count: number };
-const indentWidth = 22;
-const maxIndent = 6;
-const avatarSize = 32;
-const rowPadding = 6;
-const lineX = (depth: number) => depth * indentWidth + avatarSize / 2;
 type Vote = -1 | 0 | 1;
-
-function flatten(rows: Comment[], hiddenReplies: Set<number>, collapsed: Set<number>) {
-  const ids = new Map(rows.map((row) => [row.uid, row.id]));
-  const known = new Set(rows.map((row) => row.id));
-  const children = new Map<number, Comment[]>();
-  for (const row of rows) {
-    const key = row.parent_id ?? (row.parent ? ids.get(row.parent) : undefined);
-    const parent = key && key !== row.id && known.has(key) ? key : 0;
-    const siblings = children.get(parent) ?? [];
-    siblings.push(row);
-    children.set(parent, siblings);
-  }
-  const result: ThreadRow[] = [];
-  const stack: TreeEntry[] = (children.get(0) ?? [])
-    .map((row) => ({ row, depth: 0, continuing: [], hasNextSibling: false }))
-    .reverse();
-  const visited = new Set<number>();
-  while (stack.length) {
-    const item = stack.pop()!;
-    if (visited.has(item.row.id)) continue;
-    visited.add(item.row.id);
-    const replies = children.get(item.row.id) ?? [];
-    result.push({ ...item, count: replies.length });
-    if (!hiddenReplies.has(item.row.id) && !collapsed.has(item.row.id)) {
-      const continuing =
-        item.depth > 0 && item.hasNextSibling
-          ? [...item.continuing, { level: item.depth - 1, id: item.parentId! }]
-          : item.continuing;
-      for (let i = replies.length - 1; i >= 0; i--) {
-        stack.push({
-          row: replies[i],
-          depth: item.depth + 1,
-          parentId: item.row.id,
-          continuing,
-          hasNextSibling: i < replies.length - 1,
-        });
-      }
-    }
-  }
-  return result;
-}
 
 function flip(ids: Set<number>, id: number) {
   const next = new Set(ids);
@@ -103,7 +51,10 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
   const [sendError, setSendError] = useState<number | 'root'>();
   const [attempt, retry] = useState(0);
   const sending = useRef(false);
-  const data = useMemo(() => flatten(rows ?? [], hiddenReplies, collapsed), [rows, hiddenReplies, collapsed]);
+  const data = useMemo(
+    () => flattenComments(rows ?? [], hiddenReplies, collapsed),
+    [rows, hiddenReplies, collapsed],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -262,53 +213,18 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
           const vote = votes[row.id] ?? 0;
           const level = Math.min(depth, maxIndent);
           const indent = level * indentWidth;
-          const parentRail = level - 1;
           return (
             <View style={[styles.comment, { paddingLeft: indent }]}>
-              <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-                {continuing
-                  .filter((rail) => rail.level < parentRail)
-                  .map((rail) => (
-                    <Pressable
-                      key={rail.level}
-                      accessibilityRole="button"
-                      accessibilityLabel="Collapse ancestor thread"
-                      hitSlop={{ left: 8, right: 8 }}
-                      style={[styles.stem, { left: lineX(rail.level) }]}
-                      onPress={() => setCollapsed((ids) => flip(ids, rail.id))}
-                    />
-                  ))}
-                {parentRail >= 0 && (
-                  <>
-                    {hasNextSibling && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Collapse parent thread"
-                        hitSlop={{ left: 8, right: 8 }}
-                        style={[styles.stem, { left: lineX(parentRail) }]}
-                        onPress={() => {
-                          if (parentId) setCollapsed((ids) => flip(ids, parentId));
-                        }}
-                      />
-                    )}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={isCollapsed ? 'Expand reply' : 'Collapse reply'}
-                      style={[styles.branch, { left: lineX(parentRail) }]}
-                      onPress={() => setCollapsed((ids) => flip(ids, row.id))}
-                    />
-                  </>
-                )}
-                {count > 0 && !isCollapsed && repliesVisible && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Collapse thread"
-                    hitSlop={{ left: 9, right: 9 }}
-                    style={[styles.stem, { left: lineX(level), top: rowPadding + avatarSize }]}
-                    onPress={() => setCollapsed((ids) => flip(ids, row.id))}
-                  />
-                )}
-              </View>
+              <ThreadLines
+                continuing={continuing}
+                level={level}
+                hasNextSibling={hasNextSibling}
+                parentId={parentId}
+                id={row.id}
+                collapsed={isCollapsed}
+                showChildren={count > 0 && !isCollapsed && repliesVisible}
+                toggle={(id) => setCollapsed((ids) => flip(ids, id))}
+              />
               <View pointerEvents="box-none" style={styles.rail}>
                 <Pressable
                   accessibilityRole="button"
@@ -461,23 +377,6 @@ const useStyles = themedStyles((colors) =>
     empty: { padding: 12, color: colors.secondary },
     comment: { flexDirection: 'row', gap: 9, paddingVertical: rowPadding, position: 'relative' },
     rail: { width: 32, alignItems: 'center', gap: 3 },
-    stem: {
-      position: 'absolute',
-      top: 0,
-      bottom: 0,
-      width: 1,
-      backgroundColor: colors.border,
-    },
-    branch: {
-      position: 'absolute',
-      top: 0,
-      width: indentWidth,
-      height: rowPadding + avatarSize / 2,
-      borderLeftWidth: 1,
-      borderBottomWidth: 1,
-      borderBottomLeftRadius: 8,
-      borderColor: colors.border,
-    },
     toggle: {
       width: 32,
       height: 32,

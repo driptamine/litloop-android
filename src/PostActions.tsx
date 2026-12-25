@@ -31,7 +31,8 @@ export function PostActions({
   const disliked = post.is_disliked ?? marks.disliked.includes(post.id);
   const saved = marks.saved.includes(post.id);
   const secondary = overlay ? '#fff' : colors.secondary;
-  const selectedColor = overlay ? '#e9bcff' : colors.reaction;
+  const likeColor = overlay ? '#73e8a8' : '#169b59';
+  const dislikeColor = overlay ? '#ff8585' : '#e04444';
   const views = post.impressions_count ?? post.views_count ?? 0;
   const dislikeCount = (post.dislikes_count ?? 0) + (!isServerDislike && disliked ? 1 : 0);
 
@@ -74,37 +75,58 @@ export function PostActions({
   return (
     <>
       <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Like, ${post.likes_count}`}
-          accessibilityState={{ selected: post.is_liked }}
-          disabled={pending}
-          onPress={() => void react(false)}
-          style={styles.button}
-        >
-          <Ionicons
-            name={post.is_liked ? 'thumbs-up' : 'thumbs-up-outline'}
-            size={20}
-            color={post.is_liked ? selectedColor : secondary}
-          />
-          <Text style={[styles.count, { color: secondary }]}>{post.likes_count}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Dislike, ${dislikeCount}`}
-          accessibilityState={{ selected: disliked }}
-          disabled={pending}
-          onPress={() => void react(true)}
-          style={styles.button}
-        >
-          <Ionicons
-            name={disliked ? 'thumbs-down' : 'thumbs-down-outline'}
-            size={20}
-            style={styles.thumbDown}
-            color={disliked ? selectedColor : secondary}
-          />
-          <Text style={[styles.count, { color: secondary }]}>{dislikeCount}</Text>
-        </Pressable>
+        <View style={styles.reactions}>
+          <View
+            style={[styles.reactionButtons, { backgroundColor: overlay ? '#ffffff20' : colors.surfaceMuted }]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Like, ${post.likes_count}`}
+              accessibilityState={{ selected: post.is_liked }}
+              disabled={pending}
+              onPress={() => void react(false)}
+              style={styles.button}
+            >
+              <Ionicons
+                name={post.is_liked ? 'thumbs-up' : 'thumbs-up-outline'}
+                size={20}
+                color={likeColor}
+              />
+              <Text style={[styles.count, { color: secondary }]}>{post.likes_count}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Dislike, ${dislikeCount}`}
+              accessibilityState={{ selected: disliked }}
+              disabled={pending}
+              onPress={() => void react(true)}
+              style={styles.button}
+            >
+              <Ionicons
+                name={disliked ? 'thumbs-down' : 'thumbs-down-outline'}
+                size={20}
+                style={styles.thumbDown}
+                color={dislikeColor}
+              />
+              <Text style={[styles.count, { color: secondary }]}>{dislikeCount}</Text>
+            </Pressable>
+          </View>
+          <View
+            accessibilityLabel={`${post.likes_count} likes, ${dislikeCount} dislikes`}
+            style={[styles.ratio, { backgroundColor: likeColor }]}
+          >
+            {dislikeCount > 0 && (
+              <View
+                style={{
+                  backgroundColor: dislikeColor,
+                  height: 3,
+                  width: `${(100 * dislikeCount) / Math.max(1, post.likes_count + dislikeCount)}%`,
+                  marginLeft: 'auto',
+                }}
+              />
+            )}
+          </View>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Comments"
@@ -158,6 +180,9 @@ const styles = StyleSheet.create({
   },
   right: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center' },
   views: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  thumbDown: { transform: [{ translateY: 2 }] },
+  thumbDown: { transform: [{ translateY: 5 }] },
+  reactions: { gap: 3, paddingBottom: 3 },
+  reactionButtons: { flexDirection: 'row', borderRadius: 24, paddingHorizontal: 5 },
+  ratio: { height: 3, borderRadius: 2, marginHorizontal: 8, overflow: 'hidden' },
   count: { fontSize: 12, fontVariant: ['tabular-nums'] },
 });

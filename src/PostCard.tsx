@@ -108,7 +108,7 @@ export function PostCard({
       {tracks.length > 0 && (
         <View style={{ borderRadius: 12, backgroundColor: colors.surfaceMuted, paddingVertical: 3 }}>
           {tracks.map((item) => (
-            <TrackRow key={item.id} item={item} />
+            <TrackRow key={item.id} item={item} queue={tracks} />
           ))}
         </View>
       )}

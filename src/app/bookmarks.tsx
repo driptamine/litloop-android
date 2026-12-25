@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { FlatList, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { HnBookmark } from '../HnDiscussion';
+import { useHnBookmarks } from '../hnBookmarks';
 import { getPost } from '../api';
 import { useMarks } from '../Marks';
 import { PageHeader } from '../PageHeader';
@@ -11,6 +14,7 @@ import type { MediaItem } from '../media';
 
 export default function Bookmarks() {
   const { saved } = useMarks();
+  const hnSaved = useHnBookmarks();
   const { colors } = useAppTheme();
   const [media, open] = useState<MediaItem>();
   const [active, play] = useState<string>();
@@ -21,7 +25,38 @@ export default function Bookmarks() {
         data={saved}
         keyExtractor={String}
         contentContainerStyle={{ gap: 10, padding: 12 }}
-        ListEmptyComponent={<Text style={{ color: colors.secondary }}>No bookmarks yet.</Text>}
+        ListHeaderComponent={
+          hnSaved.length ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: colors.text, fontWeight: '700' }}>Hacker News</Text>
+              {hnSaved.map((item) => (
+                <View
+                  key={item.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: colors.surface,
+                    borderRadius: 14,
+                    padding: 12,
+                    gap: 8,
+                  }}
+                >
+                  <Pressable
+                    accessibilityRole="link"
+                    style={{ flex: 1 }}
+                    onPress={() => router.push({ pathname: '/hn/[id]', params: { id: String(item.id) } })}
+                  >
+                    <Text style={{ color: colors.text }}>{item.title}</Text>
+                  </Pressable>
+                  <HnBookmark id={item.id} title={item.title} />
+                </View>
+              ))}
+            </View>
+          ) : undefined
+        }
+        ListEmptyComponent={
+          !hnSaved.length ? <Text style={{ color: colors.secondary }}>No bookmarks yet.</Text> : undefined
+        }
         renderItem={({ item }) => <SavedPost id={item} open={open} play={play} active={active} />}
       />
       {media && <MediaViewer item={media} onClose={() => open(undefined)} />}

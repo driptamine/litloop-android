@@ -1,9 +1,8 @@
-import { SearchButton } from '../../SearchButton';
+import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AccountMenu } from '../../AccountMenu';
 import { listChats } from '../../api';
 import { themedStyles } from '../../AppTheme';
 import { ChatConversationList } from '../../ChatConversationList';
@@ -36,13 +35,7 @@ export default function ChatsScreen() {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={styles.header}>
-        <AccountMenu />
-        <Text style={[styles.title, { flex: 1 }]} accessibilityRole="header">
-          Chats
-        </Text>
-        <SearchButton />
-      </View>
+      <FeedHeader title="Chats" />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <ChatConversationList key={session.account.id} chats={chats} chatLoadFailed={!!error} />
     </SafeAreaView>
@@ -51,15 +44,12 @@ export default function ChatsScreen() {
 
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
-    screen: { flex: 1, paddingHorizontal: 16, backgroundColor: colors.surface },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginTop: 6,
-      marginBottom: 6,
+    screen: {
+      flex: 1,
+      paddingHorizontal: 16,
+      paddingTop: feedHeaderHeight,
+      backgroundColor: colors.background,
     },
-    title: { color: colors.text, fontSize: 24, fontWeight: '700' },
     error: { color: colors.error, marginBottom: 8 },
   }),
 );

@@ -97,7 +97,7 @@ function Feed({ feed }: { feed: HnFeed }) {
         const source = hnSource(item.url);
         return (
           <Pressable
-            accessibilityRole="link"
+            accessible={false}
             onPress={() => router.push({ pathname: '/hn/[id]', params: { id: String(item.id) } })}
             style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
