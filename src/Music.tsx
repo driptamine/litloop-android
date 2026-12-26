@@ -246,7 +246,9 @@ export function BottomMiniPlayer() {
   const path = usePathname();
   const music = useContext(Music);
   if (!music?.track || (session && path.startsWith('/chat/'))) return null;
-  return <NowPlaying track={music.track} player={music.player} close={music.close} chat={path === '/chat'} />;
+  return (
+    <NowPlaying track={music.track} player={music.player} close={music.close} chat={path === '/chat'} dock />
+  );
 }
 
 export function ChatMiniPlayer() {
@@ -310,26 +312,36 @@ export function Timeline({ player, aligned = false }: { player: AudioPlayer; ali
   );
 }
 
-function Transport({ player, size = 22 }: { player: AudioPlayer; size?: number }) {
+function Transport({
+  player,
+  size = 22,
+  plain = false,
+}: {
+  player: AudioPlayer;
+  size?: number;
+  plain?: boolean;
+}) {
   const { playing } = useAudioPlayerStatus(player);
   const music = useContext(Music)!;
+  const { colors } = useAppTheme();
   return (
     <Pressable
       accessibilityLabel={playing ? 'Pause' : 'Play'}
+      accessibilityRole="button"
       hitSlop={5}
       onPress={music.togglePlayback}
       style={{
         borderRadius: 50,
-        backgroundColor: '#fff',
+        backgroundColor: plain ? 'transparent' : '#fff',
         alignItems: 'center',
         justifyContent: 'center',
         width: size + 20,
         height: size + 20,
-        borderWidth: 1,
+        borderWidth: plain ? 0 : 1,
         borderColor: '#ddd',
       }}
     >
-      <PlayGlyph playing={playing} size={size} color="#121212" />
+      <PlayGlyph playing={playing} size={size} color={plain ? colors.text : '#121212'} />
     </Pressable>
   );
 }
@@ -395,14 +407,16 @@ function NowPlaying({
   player,
   close,
   chat = false,
+  dock = false,
 }: {
   track: MediaItem;
   player: AudioPlayer;
   close: () => void;
   chat?: boolean;
+  dock?: boolean;
 }) {
   const { colors } = useAppTheme();
-  const { error, currentTime, duration } = useAudioPlayerStatus(player);
+  const { error, currentTime, duration, playing } = useAudioPlayerStatus(player);
   const music = useContext(Music)!;
   const [expanded, expand] = useState(false);
   const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
@@ -418,14 +432,14 @@ function NowPlaying({
             gap: 12,
           }}
         >
-          <Transport player={player} />
+          {!dock && <Transport player={player} />}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open full screen player"
             style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
             onPress={() => expand(true)}
           >
-            {!chat && <Artwork key={track.id} track={track} size={48} />}
+            {(!chat || dock) && <Artwork key={track.id} track={track} size={48} />}
             <View style={{ flex: 1, gap: 3 }}>
               <Text numberOfLines={1} style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>
                 {track.title}
@@ -435,8 +449,22 @@ function NowPlaying({
               </Text>
             </View>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Stop music" hitSlop={8} onPress={close}>
-            <Ionicons name="close" color={colors.secondary} size={22} />
+          {dock && <Transport player={player} plain size={26} />}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={dock && playing ? 'Next track' : 'Stop music'}
+            disabled={dock && playing && music.index >= music.queue.length - 1}
+            hitSlop={4}
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+            onPress={dock && playing ? music.next : close}
+          >
+            <Ionicons
+              name={dock && playing ? 'play-skip-forward' : 'close'}
+              color={
+                dock && playing && music.index >= music.queue.length - 1 ? colors.disabled : colors.secondary
+              }
+              size={23}
+            />
           </Pressable>
         </View>
         {chat && (
@@ -631,23 +659,31 @@ export function TrackRow({
             )}
           </Pressable>
         )}
-        <Pressable
-          accessibilityRole="button"
-          onPress={press}
-          disabled={!item.sources.length}
-          style={{ flex: 1, minHeight: 44, justifyContent: 'center', gap: 3 }}
-        >
-          <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>
-            {item.title}
-          </Text>
-          <Text numberOfLines={1} style={{ color: colors.secondary }}>
-            {item.sources.length ? item.detail || 'Audio' : 'Unavailable'}
-          </Text>
-        </Pressable>
+        <View style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', gap: 3 }}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={press}
+            disabled={!item.sources.length}
+            style={{
+              flexDirection: current ? 'row' : 'column',
+              alignItems: current ? 'center' : undefined,
+              gap: current ? 8 : 3,
+            }}
+          >
+            <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700', flexShrink: 1 }}>
+              {item.title}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{ color: colors.secondary, flexShrink: 1, maxWidth: current ? '45%' : undefined }}
+            >
+              {item.sources.length ? item.detail || 'Audio' : 'Unavailable'}
+            </Text>
+          </Pressable>
+          {current && <Timeline key={item.id} player={player} aligned />}
+        </View>
       </View>
-      {current ? (
-        <Timeline key={item.id} player={player} aligned />
-      ) : (
+      {!current && (
         <Text style={{ fontSize: 11, color: colors.muted, textAlign: 'right' }}>
           {item.duration ? clock(item.duration) : ''}
         </Text>
