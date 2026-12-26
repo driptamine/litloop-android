@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -76,6 +77,7 @@ func githubJSON(ctx context.Context, endpoint string, output any) (int, error) {
 
 func awaitRelease(ctx context.Context, tag string) (string, asset, asset, error) {
 	log.Printf("Waiting for signed GitHub release %s", tag)
+	started := time.Now()
 	for {
 		var release struct {
 			Draft  bool    `json:"draft"`
@@ -99,6 +101,7 @@ func awaitRelease(ctx context.Context, tag string) (string, asset, asset, error)
 		if apk.URL != "" && checksum.URL != "" {
 			return tag, apk, checksum, nil
 		}
+		log.Printf("Release %s is not published yet | waited %s | checking again in 30s", tag, elapsed(started, time.Now()))
 		timer := time.NewTimer(30 * time.Second)
 		select {
 		case <-ctx.Done():
@@ -107,6 +110,81 @@ func awaitRelease(ctx context.Context, tag string) (string, asset, asset, error)
 		case <-timer.C:
 		}
 	}
+}
+
+// transferProgress reports acknowledged bytes rather than scheduled upload chunks.
+type transferProgress struct {
+	mu                 sync.Mutex
+	label              string
+	total, done        int64
+	started, last      time.Time
+	terminal, finished bool
+}
+
+func newTransferProgress(label string, total int64) *transferProgress {
+	info, _ := os.Stdout.Stat()
+	p := &transferProgress{label: label, total: total, started: time.Now(),
+		terminal: info != nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb"}
+	p.report(0, false)
+	return p
+}
+
+func (p *transferProgress) report(done int64, final bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.finished {
+		return
+	}
+	p.done = min(p.total, max(p.done, done))
+	now := time.Now()
+	interval := 200 * time.Millisecond
+	if !p.terminal {
+		interval = 5 * time.Second
+	}
+	if !final && !p.last.IsZero() && now.Sub(p.last) < interval {
+		return
+	}
+	p.last = now
+	seconds := max(now.Sub(p.started).Seconds(), 0.001)
+	rate := float64(p.done) / seconds
+	ratio := float64(p.done) / float64(max(1, p.total))
+	fill := min(24, int(ratio*24))
+	eta := "—"
+	if rate > 0 {
+		eta = transferTime(time.Duration(float64(p.total-p.done) / rate * float64(time.Second)))
+	}
+	line := fmt.Sprintf("%s [%s%s] %5.1f%% | %.1f/%.1f MiB | %.1f MiB/s | %s | ETA %s",
+		p.label, strings.Repeat("#", fill), strings.Repeat("-", 24-fill), ratio*100,
+		float64(p.done)/(1<<20), float64(p.total)/(1<<20), rate/(1<<20), transferTime(now.Sub(p.started)), eta)
+	if p.terminal {
+		fmt.Print("\r\033[K" + line)
+	} else {
+		fmt.Println(line)
+	}
+	if final {
+		p.finished = true
+		if p.terminal {
+			fmt.Println()
+		}
+	}
+}
+
+func transferTime(duration time.Duration) string {
+	seconds := max(0, int(duration/time.Second))
+	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
+}
+
+type downloadProgressWriter struct {
+	destination io.Writer
+	progress    *transferProgress
+	done        int64
+}
+
+func (w *downloadProgressWriter) Write(data []byte) (int, error) {
+	n, err := w.destination.Write(data)
+	w.done += int64(n)
+	w.progress.report(w.done, false)
+	return n, err
 }
 
 func download(ctx context.Context, file asset, destination io.Writer) error {
@@ -124,6 +202,11 @@ func download(ctx context.Context, file asset, destination io.Writer) error {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("downloading %s: HTTP %d", file.Name, response.StatusCode)
+	}
+	if strings.HasSuffix(file.Name, ".apk") {
+		progress := newTransferProgress("Download", file.Size)
+		defer progress.report(-1, true)
+		destination = &downloadProgressWriter{destination: destination, progress: progress}
 	}
 	size, err := io.Copy(destination, io.LimitReader(response.Body, file.Size+1))
 	if err != nil {
@@ -195,10 +278,21 @@ func uploadRelease(ctx context.Context, state, tag string) error {
 	}
 	defer os.Remove(filename)
 	log.Printf("Checksum verified. Sending %s to Telegram Saved Messages", filepath.Base(filename))
-	command := exec.CommandContext(ctx, "go", "-C", "scripts/send-telegram-apk", "run", ".", filename)
+	sender := filepath.Join(state, "send-telegram-apk")
+	log.Printf("Preparing Telegram sender (Go build cache)")
+	build := exec.CommandContext(ctx, "go", "-C", "scripts/send-telegram-apk", "build", "-o", sender, ".")
+	build.Stdout, build.Stderr = os.Stdout, os.Stderr
+	if err := build.Run(); err != nil {
+		return fmt.Errorf("building Telegram sender: %w", err)
+	}
+	command := exec.CommandContext(ctx, sender, filename)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
-	return command.Run()
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("Telegram delivery failed: %w", err)
+	}
+	log.Printf("APK delivered and verified in Telegram Saved Messages")
+	return nil
 }
 
 func latestBuild(ctx context.Context) (workflowRun, error) {
@@ -360,6 +454,7 @@ func main() {
 			log.Fatal(err)
 		}
 		if *statusOnly {
+			log.Print("Status-only mode: APK was not sent. Run go run tg-apk.go without --status to send it.")
 			return
 		}
 		*tag = fmt.Sprintf("android-%d-1", run.Number)

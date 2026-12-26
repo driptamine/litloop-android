@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gotd/td/session"
@@ -57,7 +60,77 @@ func savedMessage(ctx context.Context, api *tg.Client, id int, selfID int64) (*t
 	return nil, fmt.Errorf("could not verify the message in Saved Messages")
 }
 
-func send(metadata, apkPath string) error {
+// transferProgress reports acknowledged bytes rather than scheduled upload chunks.
+type transferProgress struct {
+	mu                 sync.Mutex
+	label              string
+	total, done        int64
+	started, last      time.Time
+	terminal, finished bool
+}
+
+func newTransferProgress(label string, total int64) *transferProgress {
+	info, _ := os.Stdout.Stat()
+	p := &transferProgress{label: label, total: total, started: time.Now(),
+		terminal: info != nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb"}
+	p.report(0, false)
+	return p
+}
+
+func (p *transferProgress) report(done int64, final bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.finished {
+		return
+	}
+	p.done = min(p.total, max(p.done, done))
+	now := time.Now()
+	interval := 200 * time.Millisecond
+	if !p.terminal {
+		interval = 5 * time.Second
+	}
+	if !final && !p.last.IsZero() && now.Sub(p.last) < interval {
+		return
+	}
+	p.last = now
+	seconds := max(now.Sub(p.started).Seconds(), 0.001)
+	rate := float64(p.done) / seconds
+	ratio := float64(p.done) / float64(max(1, p.total))
+	fill := min(24, int(ratio*24))
+	eta := "—"
+	if rate > 0 {
+		eta = transferTime(time.Duration(float64(p.total-p.done) / rate * float64(time.Second)))
+	}
+	line := fmt.Sprintf("%s [%s%s] %5.1f%% | %.1f/%.1f MiB | %.1f MiB/s | %s | ETA %s",
+		p.label, strings.Repeat("#", fill), strings.Repeat("-", 24-fill), ratio*100,
+		float64(p.done)/(1<<20), float64(p.total)/(1<<20), rate/(1<<20), transferTime(now.Sub(p.started)), eta)
+	if p.terminal {
+		fmt.Print("\r\033[K" + line)
+	} else {
+		fmt.Println(line)
+	}
+	if final {
+		p.finished = true
+		if p.terminal {
+			fmt.Println()
+		}
+	}
+}
+
+func transferTime(duration time.Duration) string {
+	seconds := max(0, int(duration/time.Second))
+	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
+}
+
+func (p *transferProgress) Chunk(ctx context.Context, state uploader.ProgressState) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.report(state.Uploaded, false)
+	return nil
+}
+
+func send(parent context.Context, metadata, apkPath string) error {
 	if !strings.EqualFold(filepath.Ext(apkPath), ".apk") {
 		return fmt.Errorf("expected an APK file")
 	}
@@ -68,7 +141,7 @@ func send(metadata, apkPath string) error {
 	if !stat.Mode().IsRegular() || stat.Size() == 0 {
 		return fmt.Errorf("APK must be a nonempty regular file")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 12*time.Minute)
 	defer cancel()
 	config, err := os.Open(filepath.Join(metadata, "config.json"))
 	if err != nil {
@@ -100,6 +173,7 @@ func send(metadata, apkPath string) error {
 		return err
 	}
 	client := telegram.NewClient(apiID, apiHash, telegram.Options{SessionStorage: storage})
+	fmt.Println("Connecting to Telegram…")
 	return client.Run(ctx, func(ctx context.Context) error {
 		status, err := client.Auth().Status(ctx)
 		if err != nil {
@@ -110,10 +184,13 @@ func send(metadata, apkPath string) error {
 		}
 		api := client.API()
 		randomID := int64(rand.Uint64())
-		file, err := uploader.NewUploader(api).WithThreads(4).FromPath(ctx, apkPath)
+		progress := newTransferProgress("Telegram upload", stat.Size())
+		file, err := uploader.NewUploader(api).WithThreads(4).WithProgress(progress).FromPath(ctx, apkPath)
+		progress.report(-1, true)
 		if err != nil {
 			return err
 		}
+		fmt.Println("Upload complete. Waiting for Telegram message confirmation…")
 		updates, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
 			Peer: &tg.InputPeerSelf{}, RandomID: randomID, Message: "LitLoop Android",
 			Media: &tg.InputMediaUploadedDocument{File: file, ForceFile: true, MimeType: "application/vnd.android.package-archive",
@@ -170,7 +247,9 @@ func main() {
 	}
 	apk, err := filepath.Abs(flag.Arg(0))
 	if err == nil {
-		err = send(*telegramDir, apk)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		err = send(ctx, *telegramDir, apk)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
