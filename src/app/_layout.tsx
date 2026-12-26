@@ -49,8 +49,8 @@ function RootStack() {
   const path = usePathname();
   const { bottom } = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(0);
-  const overlay =
-    Platform.OS === 'android' && ['/feed', '/fyp', '/chat', '/music', '/profile', '/my-music'].includes(path);
+  const overlay = Platform.OS === 'android';
+  const scrollsBehindDock = ['/feed', '/fyp', '/chat', '/music', '/profile', '/my-music'].includes(path);
 
   return (
     <ThemeProvider value={navigationThemes[mode]}>
@@ -74,15 +74,18 @@ function RootStack() {
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
             <SafeAreaView
               edges={overlay ? ['top'] : ['top', 'bottom']}
-              style={{ flex: 1, backgroundColor: colors.surface }}
+              style={{ flex: 1, backgroundColor: colors.background }}
             >
               <MarksProvider>
                 <MusicProvider>
-                  <BottomOverlayHeight.Provider value={overlay ? Math.max(bottom, dockHeight) : 0}>
+                  <BottomOverlayHeight.Provider value={overlay && scrollsBehindDock ? Math.max(bottom, dockHeight) : 0}>
                     <Stack
                       screenOptions={{
                         headerShown: false,
-                        contentStyle: { backgroundColor: colors.background },
+                        contentStyle: {
+                          backgroundColor: colors.background,
+                          paddingBottom: overlay && !scrollsBehindDock ? Math.max(bottom, dockHeight) : 0,
+                        },
                       }}
                     >
                       <Stack.Screen name="index" />

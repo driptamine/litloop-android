@@ -1,7 +1,13 @@
 import Slider from '@react-native-community/slider';
 import { useCalls } from './calls/CallContext';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
+import {
+  setAudioModeAsync,
+  useAudioPlaylist,
+  type AudioPlayer,
+  type AudioPlaylist,
+  type AudioPlaylistStatus,
+} from 'expo-audio';
 import { useIsFocused, usePathname } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
@@ -12,9 +18,27 @@ import { useSession } from './Session';
 import type { MediaItem } from './media';
 import { musicSourceExpired, refreshMusicSource } from './musicSource';
 
+function playbackError(status: object): string | undefined {
+  const error = (status as { error?: string | { message?: string } }).error;
+  return typeof error === 'string' ? error : error?.message;
+}
+
+function usePlaybackStatus(player: AudioPlayer | AudioPlaylist) {
+  const snapshot = useCallback(() => ({ ...player.currentStatus, error: playbackError(player.currentStatus) }), [player]);
+  const [status, setStatus] = useState(snapshot);
+  useEffect(() => {
+    const update = (value: object) => setStatus({ ...snapshot(), ...value, error: playbackError(value) });
+    const subscription = 'trackCount' in player
+      ? player.addListener('playlistStatusUpdate', (value: AudioPlaylistStatus) => update(value))
+      : player.addListener('playbackStatusUpdate', update);
+    return () => subscription.remove();
+  }, [player, snapshot]);
+  return status;
+}
+
 const Music = createContext<{
   track?: MediaItem;
-  player: AudioPlayer;
+  player: AudioPlaylist;
   play: (item: MediaItem, list?: MediaItem[]) => void;
   queue: MediaItem[];
   index: number;
@@ -28,7 +52,7 @@ const Music = createContext<{
 } | null>(null);
 
 export function MusicProvider({ children }: { children: ReactNode }) {
-  const player = useAudioPlayer(null, { updateInterval: 150 });
+  const player = useAudioPlaylist({ updateInterval: 150, loop: 'none' });
   const { busy } = useCalls();
   const [track, setTrack] = useState<MediaItem>();
   const [queue, setQueue] = useState<MediaItem[]>([]);
@@ -41,6 +65,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const watch = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const position = useRef(0);
   const needsRecovery = useRef(false);
+  const rebuilding = useRef(false);
 
   const cancelPending = useCallback(() => {
     playRequest.current++;
@@ -60,7 +85,30 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   }, [busy, pause]);
 
   useEffect(() => {
-    const updates = player.addListener('playbackStatusUpdate', (status) => {
+    const updates = player.addListener('playlistStatusUpdate', (status) => {
+      const current = sequence.current;
+      if (
+        rebuilding.current || status.currentIndex !== player.currentIndex ||
+        status.trackCount !== current.items.length
+      ) return;
+      const selected = current.items[status.currentIndex];
+      if (!selected) return;
+      if (current.index !== status.currentIndex) {
+        cancelPending();
+        current.index = status.currentIndex;
+        position.current = 0;
+        needsRecovery.current = false;
+        setIndex(current.index);
+        setTrack(selected);
+        setError(undefined);
+        if (Platform.OS !== 'web') {
+          player.updateLockScreenMetadata({
+            title: selected.title,
+            artist: selected.detail,
+            artworkUrl: selected.poster || selected.artistImage,
+          });
+        }
+      }
       if (status.isLoaded && Number.isFinite(status.currentTime)) position.current = status.currentTime;
     });
     let backgroundAt = 0;
@@ -70,7 +118,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       } else if (
         backgroundAt &&
         Date.now() - backgroundAt > 60_000 &&
-        (!player.playing || !player.isLoaded || player.currentStatus.error)
+        (!player.playing || !player.isLoaded || playbackError(player.currentStatus))
       ) {
         needsRecovery.current = true;
       }
@@ -119,8 +167,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setTrack(fresh);
       player.pause();
       let ready = false;
-      loadingListener.current = player.addListener('playbackStatusUpdate', (status) => {
-        if (!status.isLoaded || ready || request !== playRequest.current) return;
+      loadingListener.current = player.addListener('playlistStatusUpdate', (status) => {
+        if (
+          !status.isLoaded || status.currentIndex !== target || player.currentIndex !== target ||
+          ready || request !== playRequest.current
+        ) return;
         ready = true;
         loadingListener.current?.remove();
         loadingListener.current = undefined;
@@ -136,19 +187,26 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       });
       position.current = resumeAt;
       needsRecovery.current = false;
-      player.replace(fresh.sources[0]);
+      rebuilding.current = true;
+      try {
+        player.clear();
+        for (const entry of items) player.add(entry.sources[0]);
+        player.skipTo(target);
+      } finally {
+        rebuilding.current = false;
+      }
       if (Platform.OS !== 'web') {
         player.setActiveForLockScreen(
           true,
           { title: fresh.title, artist: fresh.detail, artworkUrl: fresh.poster || fresh.artistImage },
-          { showSeekBackward: true, showSeekForward: true },
+          { showPreviousTrack: true, showNextTrack: true },
         );
       }
       if (!resumeAt) player.play();
       watch.current = setTimeout(() => {
         if (
           request !== playRequest.current ||
-          (player.playing && player.isLoaded && !player.currentStatus.error)
+          (player.playing && player.isLoaded && !playbackError(player.currentStatus))
         )
           return;
         needsRecovery.current = true;
@@ -174,14 +232,14 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   function togglePlayback() {
     const item = sequence.current.items[sequence.current.index];
     if (!item || busy) return;
-    if (player.playing && !player.currentStatus.error && !needsRecovery.current) {
+    if (player.playing && !playbackError(player.currentStatus) && !needsRecovery.current) {
       pause();
       return;
     }
     if (
       needsRecovery.current ||
       error ||
-      player.currentStatus.error ||
+      playbackError(player.currentStatus) ||
       !player.isLoaded ||
       item.sources.some((source) => musicSourceExpired(source))
     ) {
@@ -195,7 +253,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   function close() {
     pause();
     if (Platform.OS !== 'web') player.setActiveForLockScreen(false);
-    player.replace(null);
+    player.clear();
     setTrack(undefined);
     setError(undefined);
     sequence.current = { items: [], index: -1 };
@@ -207,14 +265,25 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   function next() {
     const current = sequence.current;
     const item = current.items[current.index + 1];
-    if (item) play(item);
+    if (item) {
+      if (item.sources.some(musicSourceExpired)) play(item);
+      else {
+        player.next();
+        player.play();
+      }
+    }
   }
 
   function previous() {
     const current = sequence.current;
     const item = current.items[current.index - 1];
-    if (item) play(item);
-    else void player.seekTo(0);
+    if (item) {
+      if (item.sources.some(musicSourceExpired)) play(item);
+      else {
+        player.previous();
+        player.play();
+      }
+    } else void player.seekTo(0);
   }
 
   return (
@@ -235,7 +304,6 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       }}
     >
       {track && <PlaybackFallback key={track.id} track={track} player={player} />}
-      {track && <QueueCompletion key={track.id} player={player} next={next} />}
       {children}
     </Music.Provider>
   );
@@ -264,9 +332,9 @@ export function clock(time: number) {
   return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
 }
 
-export function Timeline({ player, aligned = false }: { player: AudioPlayer; aligned?: boolean }) {
+export function Timeline({ player, aligned = false }: { player: AudioPlayer | AudioPlaylist; aligned?: boolean }) {
   const { colors } = useAppTheme();
-  const { currentTime, duration } = useAudioPlayerStatus(player);
+  const { currentTime, duration } = usePlaybackStatus(player);
   const [drag, setDrag] = useState<{ start: number; time: number }>();
   const [pending, setPending] = useState<number>();
   // Drop the temporary position as soon as playback catches up to the seek.
@@ -317,11 +385,11 @@ function Transport({
   size = 22,
   plain = false,
 }: {
-  player: AudioPlayer;
+  player: AudioPlaylist;
   size?: number;
   plain?: boolean;
 }) {
-  const { playing } = useAudioPlayerStatus(player);
+  const { playing } = usePlaybackStatus(player);
   const music = useContext(Music)!;
   const { colors } = useAppTheme();
   return (
@@ -370,8 +438,8 @@ function Artwork({ track, size }: { track: MediaItem; size: number }) {
   );
 }
 
-function PlaybackFallback({ track, player }: { track: MediaItem; player: AudioPlayer }) {
-  const { error } = useAudioPlayerStatus(player);
+function PlaybackFallback({ track, player }: { track: MediaItem; player: AudioPlaylist }) {
+  const { error } = usePlaybackStatus(player);
   const source = useRef(0);
   const refreshed = useRef(false);
   const music = useContext(Music)!;
@@ -379,26 +447,12 @@ function PlaybackFallback({ track, player }: { track: MediaItem; player: AudioPl
     if (!error) return;
     if (track.sources[source.current + 1]) {
       source.current++;
-      player.replace(track.sources[source.current]);
-      player.play();
+      music.play({ ...track, sources: track.sources.slice(source.current) });
     } else if (!refreshed.current) {
       refreshed.current = true;
       music.recover();
     }
   }, [error, player, track, music]);
-  return null;
-}
-
-function QueueCompletion({ player, next }: { player: AudioPlayer; next: () => void }) {
-  const { playing, didJustFinish } = useAudioPlayerStatus(player);
-  const started = useRef(false);
-  useEffect(() => {
-    if (playing) started.current = true;
-    if (didJustFinish && started.current) {
-      started.current = false;
-      next();
-    }
-  }, [didJustFinish, playing, next]);
   return null;
 }
 
@@ -410,13 +464,13 @@ function NowPlaying({
   dock = false,
 }: {
   track: MediaItem;
-  player: AudioPlayer;
+  player: AudioPlaylist;
   close: () => void;
   chat?: boolean;
   dock?: boolean;
 }) {
   const { colors } = useAppTheme();
-  const { error, currentTime, duration, playing } = useAudioPlayerStatus(player);
+  const { error, currentTime, duration, playing } = usePlaybackStatus(player);
   const music = useContext(Music)!;
   const [expanded, expand] = useState(false);
   const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
@@ -703,7 +757,7 @@ export function TrackRow({
   );
 }
 
-function ActiveIcon({ player }: { player: AudioPlayer }) {
-  const { playing } = useAudioPlayerStatus(player);
+function ActiveIcon({ player }: { player: AudioPlaylist }) {
+  const { playing } = usePlaybackStatus(player);
   return <PlayGlyph playing={playing} size={20} color="#121212" />;
 }
