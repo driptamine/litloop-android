@@ -1,3 +1,4 @@
+import { MovieBookmark } from '../../MovieBookmarks';
 import { CreatePostButton, useBottomOverlayHeight } from '../../Navigation';
 import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -224,20 +225,25 @@ function FeedTile({
         );
 
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={title}
-      onPress={() => onPress(tile)}
-      style={[styles.tile, { width: size, height: tall ? size * 2 + gap : size }]}
-    >
-      {uri && uri !== failedUri ? (
-        <Image source={{ uri }} style={styles.image} onError={() => setFailedUri(uri)} />
-      ) : (
-        <Text numberOfLines={3} style={styles.fallbackTitle}>
-          {title}
-        </Text>
+    <View style={[styles.tile, { width: size, height: tall ? size * 2 + gap : size }]}>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={title}
+        onPress={() => onPress(tile)}
+        style={StyleSheet.absoluteFill}
+      >
+        {uri && uri !== failedUri ? (
+          <Image source={{ uri }} style={styles.image} onError={() => setFailedUri(uri)} />
+        ) : (
+          <Text numberOfLines={3} style={styles.fallbackTitle}>{title}</Text>
+        )}
+      </Pressable>
+      {tile.kind === 'movie' && (
+        <View style={{ position: 'absolute', right: 4, bottom: 4, backgroundColor: '#000a', borderRadius: 24 }}>
+          <MovieBookmark movie={tile.movie} overlay />
+        </View>
       )}
-    </Pressable>
+    </View>
   );
 }
 

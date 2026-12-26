@@ -1,3 +1,5 @@
+import { useMovieBookmarks } from '../MovieBookmarks';
+import { MovieCard } from '../MovieCard';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -15,6 +17,7 @@ import type { MediaItem } from '../media';
 export default function Bookmarks() {
   const { saved } = useMarks();
   const hnSaved = useHnBookmarks();
+  const { movies } = useMovieBookmarks();
   const { colors } = useAppTheme();
   const [media, open] = useState<MediaItem>();
   const [active, play] = useState<string>();
@@ -26,36 +29,48 @@ export default function Bookmarks() {
         keyExtractor={String}
         contentContainerStyle={{ gap: 10, padding: 12 }}
         ListHeaderComponent={
-          hnSaved.length ? (
-            <View style={{ gap: 8 }}>
-              <Text style={{ color: colors.text, fontWeight: '700' }}>Hacker News</Text>
-              {hnSaved.map((item) => (
-                <View
-                  key={item.id}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    backgroundColor: colors.surface,
-                    borderRadius: 14,
-                    padding: 12,
-                    gap: 8,
-                  }}
-                >
-                  <Pressable
-                    accessibilityRole="link"
-                    style={{ flex: 1 }}
-                    onPress={() => router.push({ pathname: '/hn/[id]', params: { id: String(item.id) } })}
+          <View style={{ gap: 12 }}>
+            {!!movies.length && (
+              <View style={{ gap: 8 }}>
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Movies</Text>
+                {movies.map((movie) => (
+                  <MovieCard key={movie.id} movie={movie} />
+                ))}
+              </View>
+            )}
+            {hnSaved.length ? (
+              <View style={{ gap: 8 }}>
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Hacker News</Text>
+                {hnSaved.map((item) => (
+                  <View
+                    key={item.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      backgroundColor: colors.surface,
+                      borderRadius: 14,
+                      padding: 12,
+                      gap: 8,
+                    }}
                   >
-                    <Text style={{ color: colors.text }}>{item.title}</Text>
-                  </Pressable>
-                  <HnBookmark id={item.id} title={item.title} />
-                </View>
-              ))}
-            </View>
-          ) : undefined
+                    <Pressable
+                      accessibilityRole="link"
+                      style={{ flex: 1 }}
+                      onPress={() => router.push({ pathname: '/hn/[id]', params: { id: String(item.id) } })}
+                    >
+                      <Text style={{ color: colors.text }}>{item.title}</Text>
+                    </Pressable>
+                    <HnBookmark id={item.id} title={item.title} />
+                  </View>
+                ))}
+              </View>
+            ) : undefined}
+          </View>
         }
         ListEmptyComponent={
-          !hnSaved.length ? <Text style={{ color: colors.secondary }}>No bookmarks yet.</Text> : undefined
+          !hnSaved.length && !movies.length ? (
+            <Text style={{ color: colors.secondary }}>No bookmarks yet.</Text>
+          ) : undefined
         }
         renderItem={({ item }) => <SavedPost id={item} open={open} play={play} active={active} />}
       />

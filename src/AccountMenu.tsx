@@ -26,6 +26,7 @@ export function AccountMenu() {
       icon: account ? 'person-outline' : 'log-in-outline',
     },
     { href: '/hn', label: 'Hacker News', icon: 'newspaper-outline' },
+    { href: '/movies', label: 'Movies', icon: 'film-outline' },
     ...(account ? [{ href: '/my-music', label: 'My Music', icon: 'musical-notes-outline' } as const] : []),
     ...(account ? [{ href: '/bookmarks', label: 'Bookmarks', icon: 'bookmark-outline' } as const] : []),
   ] as const;

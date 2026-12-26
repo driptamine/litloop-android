@@ -1,3 +1,4 @@
+import { MovieBookmark } from '../../MovieBookmarks';
 import { themedStyles, useAppTheme } from '../../AppTheme';
 import { useEffect, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -20,8 +21,12 @@ export default function MovieScreen() {
     if (!validId) return;
     const controller = new AbortController();
     getMovie(id, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setMovie(data); })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+      .then((data) => {
+        if (!controller.signal.aborted) setMovie(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
     return () => controller.abort();
   }, [id, validId]);
 
@@ -35,7 +40,12 @@ export default function MovieScreen() {
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to For you" onPress={back} style={styles.back}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to For you"
+          onPress={back}
+          style={styles.back}
+        >
           <Ionicons name="chevron-back" size={24} color={colors.accent} />
         </Pressable>
       </View>
@@ -44,23 +54,39 @@ export default function MovieScreen() {
           {poster && poster !== failedPoster ? (
             <Image source={{ uri: poster }} style={styles.poster} onError={() => setFailedPoster(poster)} />
           ) : null}
-          <Text accessibilityRole="header" style={styles.title}>{movie.title}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text accessibilityRole="header" style={[styles.title, { flex: 1 }]}>
+              {movie.title}
+            </Text>
+            <MovieBookmark movie={movie} />
+          </View>
           {movie.description ? <Text style={styles.description}>{movie.description}</Text> : null}
         </ScrollView>
       ) : (
-        <Text style={styles.status}>{failed || !validId ? 'Could not open this movie.' : 'Loading movie…'}</Text>
+        <Text style={styles.status}>
+          {failed || !validId ? 'Could not open this movie.' : 'Loading movie…'}
+        </Text>
       )}
     </SafeAreaView>
   );
 }
 
-const useStyles = themedStyles(colors => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.surface },
-  header: { paddingHorizontal: 8 },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 16, gap: 16 },
-  poster: { width: '100%', maxWidth: 340, aspectRatio: 2 / 3, borderRadius: 12, alignSelf: 'center', backgroundColor: colors.surfaceMuted },
-  title: { color: colors.text, fontSize: 26, fontWeight: '700' },
-  description: { color: colors.body, fontSize: 16, lineHeight: 24 },
-  status: { color: colors.secondary, textAlign: 'center', padding: 18 },
-}));
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.surface },
+    header: { paddingHorizontal: 8 },
+    back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    content: { padding: 16, gap: 16 },
+    poster: {
+      width: '100%',
+      maxWidth: 340,
+      aspectRatio: 2 / 3,
+      borderRadius: 12,
+      alignSelf: 'center',
+      backgroundColor: colors.surfaceMuted,
+    },
+    title: { color: colors.text, fontSize: 26, fontWeight: '700' },
+    description: { color: colors.body, fontSize: 16, lineHeight: 24 },
+    status: { color: colors.secondary, textAlign: 'center', padding: 18 },
+  }),
+);

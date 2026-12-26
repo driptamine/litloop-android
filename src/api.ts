@@ -428,6 +428,18 @@ export async function getFypMemes(signal: AbortSignal): Promise<FypMeme[]> {
 
 export const getMovie = (id: number, signal: AbortSignal) => req<FypMovie>(`/movies/${id}`, { signal });
 
+export async function searchMovies(query: string, page: number, signal: AbortSignal) {
+  const result = await req<{ items: FypMovie[]; num_pages: number }>(
+    `/movies/list?page=${page}&search=${encodeURIComponent(query)}`,
+    { signal },
+  );
+  return { items: result.items, next: page < result.num_pages ? page + 1 : null };
+}
+
+export const getLikedTracks = (signal: AbortSignal) => req<{ tracks: unknown[] }>('/tracks/liked', { signal });
+export const toggleLibraryTrack = (id: number) =>
+  req<{ liked: boolean }>(`/tracks/like/${id}`, { method: 'POST', body: '{}' });
+
 export const getFeedPage = (page: number, signal: AbortSignal) =>
   req<{ posts: Post[]; next_page: number | null }>(`/posts/feed?page=${page}`, { signal });
 

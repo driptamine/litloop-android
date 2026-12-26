@@ -1,4 +1,5 @@
 import Slider from '@react-native-community/slider';
+import { useTrackLibrary } from './TrackLibrary';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Documents from 'expo-document-picker';
 import * as Picker from 'expo-image-picker';
@@ -570,6 +571,7 @@ export function MyTracks({
 }) {
   const { colors } = useAppTheme();
   const overlayHeight = useBottomOverlayHeight();
+  const library = useTrackLibrary();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   useEffect(() => {
@@ -580,7 +582,7 @@ export function MyTracks({
     async (page: number, signal: AbortSignal) => {
       for (let current = page; !signal.aborted; current += 1) {
         const result = await getProfileTracks(username, current, signal);
-        const items = (result.tracks ?? []).flatMap((track) => {
+        const uploaded = (result.tracks ?? []).flatMap((track) => {
           const id = Number(track.pk ?? track.id);
           const item = readMedia(track, String(id), 'track');
           if (!Number.isSafeInteger(id) || id < 1 || !item) return [];
@@ -588,14 +590,18 @@ export function MyTracks({
             ? [{ ...item, trackId: id }]
             : [];
         });
+        const saved = current === 1
+          ? library.tracks.filter((item) => !query || `${item.title} ${item.detail ?? ''}`.toLowerCase().includes(query))
+          : [];
+        const items = [...new Map([...saved, ...uploaded].map((item) => [item.id, item])).values()];
         const next = current < result.num_pages ? current + 1 : null;
         if (!query || items.length || next === null) return { items, next };
       }
       return { items: [], next: null };
     },
-    [query, username],
+    [query, username, library.tracks],
   );
-  const { items, loading, loadMore, failedPage, retry } = usePagedList(getPage);
+  const { items, loading, loadMore, failedPage, retry, refreshing, refresh } = usePagedList(getPage);
   return (
     <>
       <TextInput
@@ -607,10 +613,20 @@ export function MyTracks({
         returnKeyType="search"
         style={[styles.trackSearch, { color: colors.text, backgroundColor: colors.surfaceMuted }]}
       />
+      {library.failed && (
+        <Text accessibilityRole="button" onPress={library.retry} style={{ padding: 12, color: colors.accent }}>
+          Could not load saved music. Retry
+        </Text>
+      )}
       <FlatList
         data={items}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: toggle ? 0 : overlayHeight + 12 }}
+        refreshing={refreshing}
+        onRefresh={() => {
+          library.retry();
+          refresh();
+        }}
         keyExtractor={(item) => item.id}
         onEndReached={loadMore}
         onEndReachedThreshold={0.6}

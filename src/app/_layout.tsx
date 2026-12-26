@@ -2,6 +2,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BottomOverlayHeight, Navigation } from '../Navigation';
 import { BottomMiniPlayer, MusicProvider } from '../Music';
 import { MarksProvider } from '../Marks';
+import { MovieBookmarksProvider } from '../MovieBookmarks';
+import { TrackLibraryProvider } from '../TrackLibrary';
 import { useBackgroundDefaults, useCallPushRegistration } from '../calls/backgroundCalls';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -77,48 +79,57 @@ function RootStack() {
               style={{ flex: 1, backgroundColor: colors.background }}
             >
               <MarksProvider>
-                <MusicProvider>
-                  <BottomOverlayHeight.Provider value={overlay && scrollsBehindDock ? Math.max(bottom, dockHeight) : 0}>
-                    <Stack
-                      screenOptions={{
-                        headerShown: false,
-                        contentStyle: {
-                          backgroundColor: colors.background,
-                          paddingBottom: overlay && !scrollsBehindDock ? Math.max(bottom, dockHeight) : 0,
-                        },
-                      }}
-                    >
-                      <Stack.Screen name="index" />
-                      <Stack.Screen name="(tabs)" />
-                      <Stack.Screen name="movies/[movieId]" />
-                      <Stack.Screen name="[username]" />
-                      <Stack.Protected guard={session !== null}>
-                        <Stack.Screen name="chat/[chatId]/index" />
-                        <Stack.Screen name="chat/[chatId]/attachments" />
-                        <Stack.Screen name="compose" />
-                        <Stack.Screen name="my-music" />
-                        <Stack.Screen name="settings/index" />
-                        <Stack.Screen name="settings/account" />
-                        <Stack.Screen name="settings/appearance" />
-                        <Stack.Screen name="settings/storage" />
-                      </Stack.Protected>
-                      <Stack.Screen name="post/[id]" />
-                      <Stack.Screen name="meme/[id]" />
-                      <Stack.Screen name="hn/index" />
-                      <Stack.Screen name="hn/[id]" />
-                      <Stack.Screen name="comments/[id]" />
-                      <Stack.Screen name="bookmarks" />
-                    </Stack>
-                  </BottomOverlayHeight.Provider>
-                  <View
-                    pointerEvents="box-none"
-                    style={overlay ? [styles.dock, { paddingBottom: bottom }] : undefined}
-                    onLayout={overlay ? (event) => setDockHeight(event.nativeEvent.layout.height) : undefined}
-                  >
-                    <BottomMiniPlayer />
-                    <Navigation />
-                  </View>
-                </MusicProvider>
+                <MovieBookmarksProvider>
+                  <TrackLibraryProvider>
+                    <MusicProvider>
+                      <BottomOverlayHeight.Provider
+                        value={overlay && scrollsBehindDock ? Math.max(bottom, dockHeight) : 0}
+                      >
+                        <Stack
+                          screenOptions={{
+                            headerShown: false,
+                            contentStyle: {
+                              backgroundColor: colors.background,
+                              paddingBottom: overlay && !scrollsBehindDock ? Math.max(bottom, dockHeight) : 0,
+                            },
+                          }}
+                        >
+                          <Stack.Screen name="index" />
+                          <Stack.Screen name="(tabs)" />
+                          <Stack.Screen name="movies/index" />
+                          <Stack.Screen name="movies/[movieId]" />
+                          <Stack.Screen name="[username]" />
+                          <Stack.Protected guard={session !== null}>
+                            <Stack.Screen name="chat/[chatId]/index" />
+                            <Stack.Screen name="chat/[chatId]/attachments" />
+                            <Stack.Screen name="compose" />
+                            <Stack.Screen name="my-music" />
+                            <Stack.Screen name="settings/index" />
+                            <Stack.Screen name="settings/account" />
+                            <Stack.Screen name="settings/appearance" />
+                            <Stack.Screen name="settings/storage" />
+                          </Stack.Protected>
+                          <Stack.Screen name="post/[id]" />
+                          <Stack.Screen name="meme/[id]" />
+                          <Stack.Screen name="hn/index" />
+                          <Stack.Screen name="hn/[id]" />
+                          <Stack.Screen name="comments/[id]" />
+                          <Stack.Screen name="bookmarks" />
+                        </Stack>
+                      </BottomOverlayHeight.Provider>
+                      <View
+                        pointerEvents="box-none"
+                        style={overlay ? [styles.dock, { paddingBottom: bottom }] : undefined}
+                        onLayout={
+                          overlay ? (event) => setDockHeight(event.nativeEvent.layout.height) : undefined
+                        }
+                      >
+                        <BottomMiniPlayer />
+                        <Navigation />
+                      </View>
+                    </MusicProvider>
+                  </TrackLibraryProvider>
+                </MovieBookmarksProvider>
               </MarksProvider>
             </SafeAreaView>
           </KeyboardAvoidingView>

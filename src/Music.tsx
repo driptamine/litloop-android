@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState, Platform, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppTheme } from './AppTheme';
+import { TrackLibraryButton } from './TrackLibrary';
 import { PlayGlyph } from './PlayGlyph';
 import { useSession } from './Session';
 import type { MediaItem } from './media';
@@ -557,7 +558,10 @@ function NowPlaying({
               <Artwork key={track.id} track={track} size={220} />
             </View>
             <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>{track.title}</Text>
-            <Text style={{ color: colors.secondary, fontSize: 16 }}>{track.detail}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Text style={{ flex: 1, color: colors.secondary, fontSize: 16 }}>{track.detail}</Text>
+              <TrackLibraryButton item={track} heart onSignIn={() => expand(false)} />
+            </View>
             <Timeline key={track.id} player={player} />
             <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 28 }}>
               <Pressable
@@ -656,11 +660,13 @@ export function TrackCoverButton({
 
 export function TrackRow({
   item,
+  saveControl = false,
   prepare,
   coverButton,
   queue,
 }: {
   item: MediaItem;
+  saveControl?: boolean;
   prepare?: () => MediaItem;
   coverButton?: boolean;
   queue?: MediaItem[];
@@ -752,6 +758,7 @@ export function TrackRow({
             </Pressable>
           )}
         </View>
+        {saveControl && <TrackLibraryButton item={item} />}
       </View>
     </View>
   );
