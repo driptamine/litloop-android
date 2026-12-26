@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useAppTheme } from '../../AppTheme';
 import {
   getHnItem,
@@ -9,6 +9,7 @@ import {
   hnFeeds,
   hnSource,
   hnText,
+  searchHnStories,
   type HnFeed,
   type HnItem,
 } from '../../hackerNews';
@@ -21,9 +22,42 @@ import { usePagedList } from '../../usePagedList';
 export default function HackerNewsScreen() {
   const { colors } = useAppTheme();
   const [feed, setFeed] = useState<HnFeed | 'bookmarks'>('top');
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [search]);
   return (
     <View style={{ flex: 1 }}>
       <PageHeader title="Hacker News" />
+      <View style={[styles.search, { backgroundColor: colors.surfaceMuted }]}>
+        <Ionicons name="search-outline" size={20} color={colors.secondary} />
+        <TextInput
+          accessibilityLabel="Search Hacker News"
+          placeholder="Search Hacker News"
+          placeholderTextColor={colors.secondary}
+          value={search}
+          onChangeText={setSearch}
+          onSubmitEditing={() => setQuery(search.trim())}
+          returnKeyType="search"
+          autoCorrect={false}
+          style={{ flex: 1, color: colors.text, paddingVertical: 10 }}
+        />
+        {!!search && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            onPress={() => {
+              setSearch('');
+              setQuery('');
+            }}
+            style={styles.clear}
+          >
+            <Ionicons name="close" size={20} color={colors.secondary} />
+          </Pressable>
+        )}
+      </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -44,16 +78,21 @@ export default function HackerNewsScreen() {
           </Pressable>
         ))}
       </ScrollView>
-      {feed === 'bookmarks' ? <Bookmarks /> : <Feed key={feed} feed={feed} />}
+      {feed === 'bookmarks' ? (
+        <Bookmarks query={query} />
+      ) : (
+        <Feed key={`${feed}:${query}`} feed={feed} query={query} />
+      )}
     </View>
   );
 }
 
-function Feed({ feed }: { feed: HnFeed }) {
+function Feed({ feed, query }: { feed: HnFeed; query: string }) {
   const { colors } = useAppTheme();
   const ids = useRef<number[]>([]);
   const getPage = useCallback(
     async (page: number, signal: AbortSignal) => {
+      if (query) return searchHnStories(query, feed, page, signal);
       if (page === 1) ids.current = await getHnStories(feed, signal);
       const size = 18;
       const start = (page - 1) * size;
@@ -66,13 +105,15 @@ function Feed({ feed }: { feed: HnFeed }) {
       );
       return { items, next: start + size < ids.current.length ? page + 1 : null };
     },
-    [feed],
+    [feed, query],
   );
   const { items, loading, refreshing, failedPage, refresh, loadMore, retry } = usePagedList(getPage);
 
   return (
     <FlatList
       data={items}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       keyExtractor={({ id }) => String(id)}
       refreshing={refreshing}
       onRefresh={refresh}
@@ -81,7 +122,7 @@ function Feed({ feed }: { feed: HnFeed }) {
       contentContainerStyle={styles.list}
       ListEmptyComponent={
         !loading && failedPage === null ? (
-          <HnText style={{ color: colors.secondary }}>No stories.</HnText>
+          <HnText style={{ color: colors.secondary }}>{query ? 'No stories found.' : 'No stories.'}</HnText>
         ) : undefined
       }
       ListFooterComponent={
@@ -125,15 +166,21 @@ function Feed({ feed }: { feed: HnFeed }) {
   );
 }
 
-function Bookmarks() {
+function Bookmarks({ query }: { query: string }) {
   const { colors } = useAppTheme();
   const bookmarks = useHnBookmarks();
   return (
     <FlatList
-      data={bookmarks}
+      data={bookmarks.filter((item) => item.title.toLowerCase().includes(query.toLowerCase()))}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       keyExtractor={(item) => String(item.id)}
       contentContainerStyle={styles.list}
-      ListEmptyComponent={<HnText style={{ color: colors.secondary }}>No Hacker News bookmarks yet.</HnText>}
+      ListEmptyComponent={
+        <HnText style={{ color: colors.secondary }}>
+          {query ? 'No bookmarks found.' : 'No Hacker News bookmarks yet.'}
+        </HnText>
+      }
       renderItem={({ item }) => (
         <View
           style={[styles.card, styles.meta, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -154,6 +201,16 @@ function Bookmarks() {
 }
 
 const styles = StyleSheet.create({
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 12,
+    paddingLeft: 12,
+    borderRadius: 14,
+    minHeight: 44,
+  },
+  clear: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   tabs: { gap: 7, paddingHorizontal: 12, paddingVertical: 8 },
   tab: { minHeight: 40, borderRadius: 20, justifyContent: 'center', paddingHorizontal: 14 },
   list: { padding: 12, gap: 8 },

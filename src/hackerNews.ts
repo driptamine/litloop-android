@@ -34,6 +34,38 @@ export const getHnStories = (feed: HnFeed, signal: AbortSignal) =>
 
 export const getHnItem = (id: number, signal: AbortSignal) => get<HnItem | null>(`/item/${id}.json`, signal);
 
+type SearchHit = {
+  objectID: string;
+  title: string | null;
+  url: string | null;
+  author: string;
+  points: number | null;
+  num_comments: number | null;
+  created_at_i: number;
+};
+
+export async function searchHnStories(query: string, feed: HnFeed, page: number, signal: AbortSignal) {
+  const tags = feed === 'ask' ? 'story,ask_hn' : feed === 'show' ? 'story,show_hn' : 'story';
+  const params = new URLSearchParams({ query, tags, page: String(page - 1), hitsPerPage: '18' });
+  const endpoint = feed === 'new' ? 'search_by_date' : 'search';
+  const response = await fetch(`https://hn.algolia.com/api/v1/${endpoint}?${params}`, { signal });
+  if (!response.ok) throw new Error('Hacker News search could not respond.');
+  const data: { hits: SearchHit[]; nbPages: number } = await response.json();
+  const items: HnItem[] = data.hits
+    .filter((hit) => Number.isSafeInteger(Number(hit.objectID)) && Number(hit.objectID) > 0 && !!hit.title)
+    .map((hit) => ({
+      id: Number(hit.objectID),
+      type: 'story',
+      title: hit.title ?? undefined,
+      url: hit.url ?? undefined,
+      by: hit.author,
+      score: hit.points ?? 0,
+      descendants: hit.num_comments ?? 0,
+      time: hit.created_at_i,
+    }));
+  return { items, next: page < data.nbPages ? page + 1 : null };
+}
+
 export function hnText(html: string, trim = true) {
   const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
   const decoded = html

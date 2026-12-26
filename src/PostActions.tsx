@@ -43,7 +43,7 @@ export function PostActions({
 
   async function react(dislike: boolean) {
     if (!session) return signIn();
-    if (busy.current) return;
+    if (busy.current || (dislike ? disliked : post.is_liked)) return;
     busy.current = true;
     setPending(true);
     fail(false);
@@ -77,7 +77,7 @@ export function PostActions({
       <View style={styles.row}>
         <View style={styles.reactions}>
           <View
-            style={[styles.reactionButtons, { backgroundColor: overlay ? '#ffffff20' : colors.surfaceMuted }]}
+            style={[styles.reactionButtons, { backgroundColor: overlay ? '#ffffff20' : '#242427' }]}
           >
             <Pressable
               accessibilityRole="button"
@@ -90,9 +90,9 @@ export function PostActions({
               <Ionicons
                 name={post.is_liked ? 'thumbs-up' : 'thumbs-up-outline'}
                 size={20}
-                color={likeColor}
+                color="#fff"
               />
-              <Text style={[styles.count, { color: secondary }]}>{post.likes_count}</Text>
+              <Text style={[styles.count, { color: '#fff' }]}>{post.likes_count}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -106,9 +106,9 @@ export function PostActions({
                 name={disliked ? 'thumbs-down' : 'thumbs-down-outline'}
                 size={20}
                 style={styles.thumbDown}
-                color={dislikeColor}
+                color="#fff"
               />
-              <Text style={[styles.count, { color: secondary }]}>{dislikeCount}</Text>
+              <Text style={[styles.count, { color: '#fff' }]}>{dislikeCount}</Text>
             </Pressable>
           </View>
           <View

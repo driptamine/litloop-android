@@ -659,35 +659,46 @@ export function TrackRow({
             )}
           </Pressable>
         )}
-        <View style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', gap: 3 }}>
+        <View style={{ flex: 1, minWidth: 0, minHeight: 50, justifyContent: 'center' }}>
           <Pressable
             accessibilityRole="button"
             onPress={press}
             disabled={!item.sources.length}
             style={{
-              flexDirection: current ? 'row' : 'column',
-              alignItems: current ? 'center' : undefined,
-              gap: current ? 8 : 3,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              height: 18,
             }}
           >
             <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700', flexShrink: 1 }}>
               {item.title}
             </Text>
-            <Text
-              numberOfLines={1}
-              style={{ color: colors.secondary, flexShrink: 1, maxWidth: current ? '45%' : undefined }}
-            >
-              {item.sources.length ? item.detail || 'Audio' : 'Unavailable'}
-            </Text>
+            {current && (
+              <Text numberOfLines={1} style={{ color: colors.secondary, flexShrink: 1, maxWidth: '45%' }}>
+                {item.sources.length ? item.detail || 'Audio' : 'Unavailable'}
+              </Text>
+            )}
           </Pressable>
-          {current && <Timeline key={item.id} player={player} aligned />}
+          {current ? (
+            <Timeline key={item.id} player={player} aligned />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={press}
+              disabled={!item.sources.length}
+              style={{ height: 32, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+            >
+              <Text numberOfLines={1} style={{ flex: 1, color: colors.secondary }}>
+                {item.sources.length ? item.detail || 'Audio' : 'Unavailable'}
+              </Text>
+              <Text style={{ fontSize: 11, color: colors.muted, textAlign: 'right' }}>
+                {item.duration ? clock(item.duration) : ''}
+              </Text>
+            </Pressable>
+          )}
         </View>
       </View>
-      {!current && (
-        <Text style={{ fontSize: 11, color: colors.muted, textAlign: 'right' }}>
-          {item.duration ? clock(item.duration) : ''}
-        </Text>
-      )}
     </View>
   );
 }
