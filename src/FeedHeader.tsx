@@ -1,3 +1,4 @@
+import { useScreenTopInset } from './ScreenTopInset';
 import { StyleSheet, Text, View } from 'react-native';
 import { AccountMenu } from './AccountMenu';
 import { useAppTheme } from './AppTheme';
@@ -7,8 +8,9 @@ export const feedHeaderHeight = 56;
 
 export function FeedHeader({ title }: { title: string }) {
   const { colors } = useAppTheme();
+  const topInset = useScreenTopInset();
   return (
-    <View pointerEvents="box-none" style={styles.header}>
+    <View pointerEvents="box-none" style={[styles.header, { top: topInset }]}>
       <AccountMenu />
       <Text
         accessibilityRole="header"

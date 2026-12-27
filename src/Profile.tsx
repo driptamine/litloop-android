@@ -1,3 +1,4 @@
+import { useScreenTopInset } from './ScreenTopInset';
 import { SearchButton } from './SearchButton';
 import { AccountMenu } from './AccountMenu';
 import { themedStyles, useAppTheme } from './AppTheme';
@@ -20,6 +21,7 @@ import { useBottomOverlayHeight } from './Navigation';
 export function Profile({ username, ownTab = false }: { username: string; ownTab?: boolean }) {
   const { colors } = useAppTheme();
   const styles = useStyles();
+  const topInset = useScreenTopInset();
   const overlayHeight = useBottomOverlayHeight();
   const { session, setChats } = useSession();
   const [profile, setProfile] = useState<UserProfile | null>();
@@ -120,7 +122,7 @@ export function Profile({ username, ownTab = false }: { username: string; ownTab
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={styles.toolbar}>
+      <View style={[styles.toolbar, { paddingTop: topInset }]}>
         {ownTab ? <AccountMenu /> : <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={back} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.accent} />
         </Pressable>}

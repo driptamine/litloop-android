@@ -1,3 +1,4 @@
+import { useScreenTopInset } from '../../ScreenTopInset';
 import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
@@ -11,6 +12,7 @@ import { SignIn } from '../../SignIn';
 
 export default function ChatsScreen() {
   const styles = useStyles();
+  const topInset = useScreenTopInset();
   const { session, chats, setChats } = useSession();
   const [error, setError] = useState('');
 
@@ -34,7 +36,7 @@ export default function ChatsScreen() {
   if (!session) return <SignIn />;
 
   return (
-    <SafeAreaView edges={['left', 'right']} style={styles.screen}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.screen, { paddingTop: feedHeaderHeight + topInset }]}>
       <FeedHeader title="Chats" />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <ChatConversationList key={session.account.id} chats={chats} chatLoadFailed={!!error} />

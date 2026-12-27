@@ -1,3 +1,4 @@
+import { useScreenTopInset } from '../../ScreenTopInset';
 import { MovieBookmark } from '../../MovieBookmarks';
 import { themedStyles, useAppTheme } from '../../AppTheme';
 import { useEffect, useState } from 'react';
@@ -10,6 +11,7 @@ import { getMovie, resolveMediaUrl, type FypMovie } from '../../api';
 export default function MovieScreen() {
   const { colors } = useAppTheme();
   const styles = useStyles();
+  const topInset = useScreenTopInset();
   const { movieId } = useLocalSearchParams<{ movieId: string }>();
   const id = Number(movieId);
   const validId = Number.isSafeInteger(id) && id > 0;
@@ -39,7 +41,7 @@ export default function MovieScreen() {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: topInset }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back to For you"

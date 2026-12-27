@@ -1,3 +1,4 @@
+import { useScreenTopInset } from './ScreenTopInset';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -33,6 +34,7 @@ type Props = {
 export function ChatAttachments({ chatId, onBack }: Props) {
   const { colors } = useAppTheme();
   const styles = useStyles();
+  const topInset = useScreenTopInset();
   const { width } = useWindowDimensions();
   const [activeTab, setActiveTab] = useState<MediaCategory>('photo');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -76,7 +78,7 @@ export function ChatAttachments({ chatId, onBack }: Props) {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: topInset + 1 }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back to chat"

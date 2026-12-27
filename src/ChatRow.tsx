@@ -50,20 +50,20 @@ export function ChatRow({ chat, onPress, checked, disabled }: Props) {
       accessibilityState={{ checked, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, saved && styles.savedRow, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, saved && styles.savedRow, pressed && (saved ? styles.savedPressed : styles.pressed)]}
     >
       <ChatAvatar label={title} uri={getChatAvatarUrl(chat)} kind={saved ? 'saved' : group ? 'group' : 'person'} />
       <View style={styles.details}>
         <View style={styles.titleRow}>
-          <Text style={styles.title} numberOfLines={1}>{title}</Text>
+          <Text style={[styles.title, saved && styles.savedTitle]} numberOfLines={1}>{title}</Text>
           {group && <Text style={styles.groupBadge}>Group</Text>}
         </View>
-        <Text style={styles.preview} numberOfLines={1}>{previewText}</Text>
+        <Text style={[styles.preview, saved && styles.savedPreview]} numberOfLines={1}>{previewText}</Text>
       </View>
       {checked !== undefined ? (
         <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={24} style={styles.choice} />
       ) : unread > 0 && (
-        <View style={styles.unread}>
+        <View style={[styles.unread, saved && styles.savedUnread]}>
           <Text style={styles.unreadLabel}>{unread > 99 ? '99+' : unread}</Text>
         </View>
       )}
@@ -81,7 +81,11 @@ const useStyles = themedStyles(colors => StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  savedRow: { backgroundColor: colors.positiveSoft, marginBottom: 8 },
+  savedRow: { backgroundColor: '#121214', marginBottom: 8 },
+  savedTitle: { color: '#f3f4f6' },
+  savedPreview: { color: '#adb4bf' },
+  savedUnread: { backgroundColor: '#303038' },
+  savedPressed: { backgroundColor: '#202026' },
   pressed: { backgroundColor: colors.surfacePressed },
   details: { flex: 1, minWidth: 0, gap: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

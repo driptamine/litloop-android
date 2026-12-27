@@ -1,3 +1,4 @@
+import { useScreenTopInset } from '../../../ScreenTopInset';
 import { AccountMenu } from '../../../AccountMenu';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link, router, useLocalSearchParams } from 'expo-router';
@@ -23,6 +24,7 @@ export default function WebSearchScreen() {
 function WebSearch({ query }: { query: string }) {
   const { colors, mode } = useAppTheme();
   const styles = useStyles();
+  const topInset = useScreenTopInset();
   const [input, setInput] = useState(query);
   const [suggestions, setSuggestions] = useState<{ term: string; items: string[] }>();
   const [showQueryError, setShowQueryError] = useState(() => queryIsTooLong(query));
@@ -79,7 +81,7 @@ function WebSearch({ query }: { query: string }) {
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={styles.header}>
+      <View style={[styles.header, { marginTop: topInset + 6 }]}>
         <AccountMenu />
         <Text accessibilityRole="header" style={[styles.title,{flex:1}]}>Web Search</Text>
       </View>

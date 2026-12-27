@@ -51,11 +51,11 @@ export function ChatAvatar({ label, uri, kind = 'person', size = 48, round }: Pr
 const useStyles = themedStyles(colors => StyleSheet.create({
   avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: colors.surfaceMuted, flexShrink: 0 },
   groupAvatar: { backgroundColor: colors.positiveSoft },
-  savedAvatar: { backgroundColor: colors.positiveSoft },
+  savedAvatar: { backgroundColor: '#1a1a1f' },
   image: { position: 'absolute', top: 0, left: 0 },
   initial: { color: colors.secondary, fontWeight: '600' },
   groupInitial: { color: colors.positive },
-  bookmark: { width: 16, height: 22, borderTopLeftRadius: 2, borderTopRightRadius: 2, backgroundColor: colors.positive },
+  bookmark: { width: 16, height: 22, borderTopLeftRadius: 2, borderTopRightRadius: 2, backgroundColor: '#7bb8ff' },
   bookmarkNotch: {
     position: 'absolute',
     bottom: 0,
@@ -64,6 +64,6 @@ const useStyles = themedStyles(colors => StyleSheet.create({
     borderBottomWidth: 5,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
-    borderBottomColor: colors.positiveSoft,
+    borderBottomColor: '#1a1a1f',
   },
 }));

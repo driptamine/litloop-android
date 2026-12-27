@@ -1,3 +1,4 @@
+import { useScreenTopInset } from './ScreenTopInset';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { Pressable, View, Text } from 'react-native';
@@ -5,6 +6,7 @@ import { useAppTheme } from './AppTheme';
 
 export function PageHeader({ title }: { title: string }) {
   const { colors } = useAppTheme();
+  const topInset = useScreenTopInset();
   return (
     <>
       <View
@@ -13,7 +15,8 @@ export function PageHeader({ title }: { title: string }) {
           alignItems: 'center',
           gap: 8,
           paddingHorizontal: 8,
-          paddingVertical: 2,
+          paddingTop: topInset + 2,
+          paddingBottom: 2,
         }}
       >
         <Pressable

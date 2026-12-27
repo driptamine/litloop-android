@@ -1,3 +1,4 @@
+import { useScreenTopInset } from './ScreenTopInset';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Documents from 'expo-document-picker';
 import { useRef, useState } from 'react';
@@ -17,6 +18,7 @@ import { useSession } from './Session';
 export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
   const { session } = useSession();
   const { colors } = useAppTheme();
+  const topInset = useScreenTopInset();
   const [picker, setPicker] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -69,7 +71,7 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {tab ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: topInset, gap: 8 }}>
           <AccountMenu />
           <Text style={{ flex: 1, fontSize: 24, fontWeight: '700', color: colors.text }}>My Music</Text>
           <SearchButton />

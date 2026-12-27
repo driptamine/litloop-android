@@ -1,3 +1,4 @@
+import { useScreenTopInset } from './ScreenTopInset';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -12,6 +13,7 @@ const lastSeenTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', t
 
 export function ChatHeader({ chat, onBack }: { chat: Chat; onBack: () => void }) {
   const styles = useStyles();
+  const topInset = useScreenTopInset();
   const { colors } = useAppTheme();
   const { busy: callBusy, startCall } = useCalls();
   const title = getChatTitle(chat);
@@ -36,7 +38,7 @@ export function ChatHeader({ chat, onBack }: { chat: Chat; onBack: () => void })
   }
 
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { paddingTop: topInset + 6 }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back to chats"

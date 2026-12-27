@@ -1,6 +1,7 @@
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomOverlayHeight, Navigation } from '../Navigation';
 import { BottomMiniPlayer, MusicProvider } from '../Music';
+import { ScreenTopInset } from '../ScreenTopInset';
 import { MarksProvider } from '../Marks';
 import { MovieBookmarksProvider } from '../MovieBookmarks';
 import { TrackLibraryProvider } from '../TrackLibrary';
@@ -49,7 +50,7 @@ function RootStack() {
   useCallPushRegistration(session?.account.id);
   const { mode, colors } = useAppTheme();
   const path = usePathname();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(0);
   const overlay = Platform.OS === 'android';
   const scrollsBehindDock = ['/feed', '/fyp', '/chat', '/music', '/profile', '/my-music'].includes(path);
@@ -75,8 +76,8 @@ function RootStack() {
         <CallProvider key={session?.account.id ?? 'guest'}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
             <SafeAreaView
-              edges={overlay ? ['top'] : ['top', 'bottom']}
-              style={{ flex: 1, backgroundColor: colors.background }}
+              edges={overlay ? [] : ['top', 'bottom']}
+              style={{ flex: 1, backgroundColor: overlay ? 'transparent' : colors.background }}
             >
               <MarksProvider>
                 <MovieBookmarksProvider>
@@ -85,43 +86,48 @@ function RootStack() {
                       <BottomOverlayHeight.Provider
                         value={overlay && scrollsBehindDock ? Math.max(bottom, dockHeight) : 0}
                       >
-                        <Stack
-                          screenOptions={{
-                            headerShown: false,
-                            ...(overlay ? {
-                              statusBarColor: 'transparent',
-                              statusBarTranslucent: true,
-                              navigationBarColor: 'transparent',
-                              navigationBarTranslucent: true,
-                            } : {}),
-                            contentStyle: {
-                              backgroundColor: colors.background,
-                              paddingBottom: overlay && !scrollsBehindDock ? Math.max(bottom, dockHeight) : 0,
-                            },
-                          }}
-                        >
-                          <Stack.Screen name="index" />
-                          <Stack.Screen name="(tabs)" />
-                          <Stack.Screen name="movies/index" />
-                          <Stack.Screen name="movies/[movieId]" />
-                          <Stack.Screen name="[username]" />
-                          <Stack.Protected guard={session !== null}>
-                            <Stack.Screen name="chat/[chatId]/index" />
-                            <Stack.Screen name="chat/[chatId]/attachments" />
-                            <Stack.Screen name="compose" />
-                            <Stack.Screen name="my-music" />
-                            <Stack.Screen name="settings/index" />
-                            <Stack.Screen name="settings/account" />
-                            <Stack.Screen name="settings/appearance" />
-                            <Stack.Screen name="settings/storage" />
-                          </Stack.Protected>
-                          <Stack.Screen name="post/[id]" />
-                          <Stack.Screen name="meme/[id]" />
-                          <Stack.Screen name="hn/index" />
-                          <Stack.Screen name="hn/[id]" />
-                          <Stack.Screen name="comments/[id]" />
-                          <Stack.Screen name="bookmarks" />
-                        </Stack>
+                        <ScreenTopInset.Provider value={overlay ? top : 0}>
+                          <Stack
+                            screenOptions={{
+                              headerShown: false,
+                              ...(overlay
+                                ? {
+                                    statusBarColor: 'transparent',
+                                    statusBarTranslucent: true,
+                                    navigationBarColor: 'transparent',
+                                    navigationBarTranslucent: true,
+                                  }
+                                : {}),
+                              contentStyle: {
+                                backgroundColor: colors.background,
+                                paddingBottom:
+                                  overlay && !scrollsBehindDock ? Math.max(bottom, dockHeight) : 0,
+                              },
+                            }}
+                          >
+                            <Stack.Screen name="index" />
+                            <Stack.Screen name="(tabs)" />
+                            <Stack.Screen name="movies/index" />
+                            <Stack.Screen name="movies/[movieId]" />
+                            <Stack.Screen name="[username]" />
+                            <Stack.Protected guard={session !== null}>
+                              <Stack.Screen name="chat/[chatId]/index" />
+                              <Stack.Screen name="chat/[chatId]/attachments" />
+                              <Stack.Screen name="compose" />
+                              <Stack.Screen name="my-music" />
+                              <Stack.Screen name="settings/index" />
+                              <Stack.Screen name="settings/account" />
+                              <Stack.Screen name="settings/appearance" />
+                              <Stack.Screen name="settings/storage" />
+                            </Stack.Protected>
+                            <Stack.Screen name="post/[id]" />
+                            <Stack.Screen name="meme/[id]" />
+                            <Stack.Screen name="hn/index" />
+                            <Stack.Screen name="hn/[id]" />
+                            <Stack.Screen name="comments/[id]" />
+                            <Stack.Screen name="bookmarks" />
+                          </Stack>
+                        </ScreenTopInset.Provider>
                       </BottomOverlayHeight.Provider>
                       <View
                         pointerEvents="box-none"

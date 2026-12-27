@@ -1,3 +1,4 @@
+import { useScreenTopInset } from '../../ScreenTopInset';
 import { CreatePostButton, useBottomOverlayHeight } from '../../Navigation';
 import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,6 +32,7 @@ const inset = 14;
 export default function FypScreen() {
   const { colors } = useAppTheme();
   const styles = useStyles();
+  const topInset = useScreenTopInset();
   const [movies, setMovies] = useState<FypMovie[]>([]);
   const [memes, setMemes] = useState<FypMeme[]>([]);
   const [page, setPage] = useState(1);
@@ -158,9 +160,9 @@ export default function FypScreen() {
         data={groups}
         refreshing={refreshing}
         onRefresh={refresh}
-        progressViewOffset={feedHeaderHeight}
+        progressViewOffset={feedHeaderHeight + topInset}
         keyExtractor={(group) => group[0].key}
-        contentContainerStyle={[styles.grid, { paddingBottom: 80 + overlayHeight }]}
+        contentContainerStyle={[styles.grid, { paddingTop: feedHeaderHeight + topInset, paddingBottom: 80 + overlayHeight }]}
         onEndReached={loadNext}
         onEndReachedThreshold={0.55}
         renderItem={({ item: group, index }) => (

@@ -386,10 +386,12 @@ function Transport({
   player,
   size = 22,
   plain = false,
+  iconColor,
 }: {
   player: AudioPlaylist;
   size?: number;
   plain?: boolean;
+  iconColor?: string;
 }) {
   const { playing } = usePlaybackStatus(player);
   const music = useContext(Music)!;
@@ -411,7 +413,7 @@ function Transport({
         borderColor: '#ddd',
       }}
     >
-      <PlayGlyph playing={playing} size={size} color={plain ? colors.text : '#121212'} />
+      <PlayGlyph playing={playing} size={size} color={iconColor ?? (plain ? colors.text : '#121212')} />
     </Pressable>
   );
 }
@@ -478,7 +480,7 @@ function NowPlaying({
   const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
   return (
     <>
-      <View style={{ backgroundColor: colors.surfaceMuted }}>
+      <View style={{ backgroundColor: '#111114' }}>
         <View
           style={{
             flexDirection: 'row',
@@ -497,15 +499,15 @@ function NowPlaying({
           >
             {(!chat || dock) && <Artwork key={track.id} track={track} size={48} />}
             <View style={{ flex: 1, gap: 3 }}>
-              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>
+              <Text numberOfLines={1} style={{ color: '#fff', fontSize: 15, fontWeight: '700' }}>
                 {track.title}
               </Text>
-              <Text numberOfLines={1} style={{ color: colors.secondary, fontSize: 12 }}>
+              <Text numberOfLines={1} style={{ color: '#b8b8c2', fontSize: 12 }}>
                 {track.detail || 'Audio'}
               </Text>
             </View>
           </Pressable>
-          {dock && <Transport player={player} plain size={26} />}
+          {dock && <Transport player={player} plain size={26} iconColor="#fff" />}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={dock && playing ? 'Next track' : 'Stop music'}
@@ -517,7 +519,7 @@ function NowPlaying({
             <Ionicons
               name={dock && playing ? 'play-skip-forward' : 'close'}
               color={
-                dock && playing && music.index >= music.queue.length - 1 ? colors.disabled : colors.secondary
+                dock && playing && music.index >= music.queue.length - 1 ? '#60606b' : '#eeeef4'
               }
               size={23}
             />
@@ -529,9 +531,9 @@ function NowPlaying({
             accessibilityLabel="Playback progress"
             accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
             pointerEvents="none"
-            style={{ height: 2, backgroundColor: colors.border }}
+            style={{ height: 2, backgroundColor: '#ffffff24' }}
           >
-            <View style={{ height: 2, width: `${progress * 100}%`, backgroundColor: colors.text }} />
+            <View style={{ height: 2, width: `${progress * 100}%`, backgroundColor: '#fff' }} />
           </View>
         )}
       </View>
