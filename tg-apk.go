@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -218,14 +220,18 @@ func download(ctx context.Context, file asset, destination io.Writer) error {
 	return nil
 }
 
-func uploadRelease(ctx context.Context, state, tag string) error {
-	lock, err := os.OpenFile(filepath.Join(state, "tg-apk.lock"), os.O_CREATE|os.O_RDWR, 0600)
+func uploadRelease(ctx context.Context, state, tag string, website bool) error {
+	lockName := "tg-apk.lock"
+	if website {
+		lockName = "web-apk.lock"
+	}
+	lock, err := os.OpenFile(filepath.Join(state, lockName), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return fmt.Errorf("another Telegram APK upload is running: %w", err)
+		return fmt.Errorf("another APK publication is running: %w", err)
 	}
 
 	tag, apk, checksum, err := awaitRelease(ctx, tag)
@@ -267,6 +273,10 @@ func uploadRelease(ctx context.Context, state, tag string) error {
 		return errors.New("APK checksum mismatch")
 	}
 
+	if website {
+		return publishWebsite(ctx, tag, apk, fields[0])
+	}
+
 	staging, err := os.MkdirTemp(state, "upload-")
 	if err != nil {
 		return err
@@ -293,6 +303,102 @@ func uploadRelease(ctx context.Context, state, tag string) error {
 	}
 	log.Printf("APK delivered and verified in Telegram Saved Messages")
 	return nil
+}
+
+type websiteRelease struct {
+	Tag    string `json:"tag"`
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+func releaseNumber(tag string) int {
+	parts := strings.Split(tag, "-")
+	if len(parts) != 3 || parts[0] != "android" {
+		return 0
+	}
+	n, _ := strconv.Atoi(parts[1])
+	return n
+}
+
+func publishWebsite(ctx context.Context, tag string, apk asset, checksum string) error {
+	const endpoint = "repos/driptamine/litsearch-frontend/contents/public/download/latest.json"
+	desired := websiteRelease{Tag: tag, URL: apk.URL, Size: apk.Size, SHA256: strings.ToLower(checksum)}
+	log.Print("APK checksum verified. Publishing download information to litloop.org/download")
+	body, err := exec.CommandContext(ctx, "gh", "api", endpoint+"?ref=main").Output()
+	if err != nil {
+		return fmt.Errorf("reading website manifest: %w", err)
+	}
+	var contents struct {
+		SHA     string `json:"sha"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(body, &contents); err != nil {
+		return err
+	}
+	decoded, err := base64.StdEncoding.DecodeString(contents.Content)
+	if err != nil {
+		return err
+	}
+	var current websiteRelease
+	if err := json.Unmarshal(decoded, &current); err != nil {
+		return err
+	}
+	if releaseNumber(current.Tag) > releaseNumber(tag) {
+		return fmt.Errorf("website already has newer release %s", current.Tag)
+	}
+	if current != desired {
+		manifest, _ := json.MarshalIndent(desired, "", "  ")
+		payload, err := json.Marshal(map[string]string{
+			"message": "Publish LitLoop Android download " + tag,
+			"content": base64.StdEncoding.EncodeToString(append(manifest, '\n')),
+			"sha":     contents.SHA, "branch": "main",
+		})
+		if err != nil {
+			return err
+		}
+		command := exec.CommandContext(ctx, "gh", "api", "--method", "PUT", endpoint, "--input", "-")
+		command.Stdin = strings.NewReader(string(payload))
+		command.Stderr = os.Stderr
+		if _, err := command.Output(); err != nil {
+			return fmt.Errorf("updating website manifest: %w", err)
+		}
+		log.Print("Download manifest updated. GitHub Actions is deploying the website.")
+	} else {
+		log.Print("Download manifest is current. Checking the public website.")
+	}
+	started := time.Now()
+	for {
+		check, cancel := context.WithTimeout(ctx, 12*time.Second)
+		request, err := http.NewRequestWithContext(check, http.MethodGet, fmt.Sprintf("https://litloop.org/download/latest.json?check=%d", time.Now().Unix()), nil)
+		if err != nil {
+			cancel()
+			return err
+		}
+		request.Header.Set("Cache-Control", "no-cache")
+		response, requestErr := github.Do(request)
+		var live websiteRelease
+		if requestErr == nil {
+			if response.StatusCode == http.StatusOK {
+				_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&live)
+			}
+			response.Body.Close()
+		}
+		cancel()
+		if live == desired {
+			fmt.Printf("APK %s published and verified at https://litloop.org/download\n", tag)
+			fmt.Printf("Download: %s\n", apk.URL)
+			return nil
+		}
+		log.Printf("Waiting for website deployment | %s | %s", tag, elapsed(started, time.Now()))
+		timer := time.NewTimer(15 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("waiting for website deployment: %w", ctx.Err())
+		case <-timer.C:
+		}
+	}
 }
 
 func latestBuild(ctx context.Context) (workflowRun, error) {
@@ -436,6 +542,7 @@ func watchBuild(ctx context.Context, run workflowRun) error {
 
 func main() {
 	tag := flag.String("tag", "", "download a specific signed release without monitoring the latest build")
+	website := flag.Bool("publish-web", false, "publish the verified APK on litloop.org/download")
 	statusOnly := flag.Bool("status", false, "show GitHub build progress without sending an APK")
 	flag.Parse()
 	app, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -467,7 +574,7 @@ func main() {
 	if err := os.MkdirAll(state, 0700); err != nil {
 		log.Fatal(err)
 	}
-	if err := uploadRelease(ctx, state, *tag); err != nil {
+	if err := uploadRelease(ctx, state, *tag, *website); err != nil {
 		log.Fatal(err)
 	}
 }

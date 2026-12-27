@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { Image, Pressable, Text, View } from 'react-native';
 import { resolveMediaUrl, type FypMovie } from './api';
 import { useAppTheme } from './AppTheme';
-import { MovieBookmark } from './MovieBookmarks';
 
 export function MovieCard({ movie }: { movie: FypMovie }) {
   const { colors } = useAppTheme();
@@ -35,7 +34,6 @@ export function MovieCard({ movie }: { movie: FypMovie }) {
           )}
         </View>
       </Pressable>
-      <MovieBookmark movie={movie} />
     </View>
   );
 }

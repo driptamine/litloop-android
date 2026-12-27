@@ -1,4 +1,3 @@
-import { MovieBookmark } from '../../MovieBookmarks';
 import { CreatePostButton, useBottomOverlayHeight } from '../../Navigation';
 import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -238,11 +237,6 @@ function FeedTile({
           <Text numberOfLines={3} style={styles.fallbackTitle}>{title}</Text>
         )}
       </Pressable>
-      {tile.kind === 'movie' && (
-        <View style={{ position: 'absolute', right: 4, bottom: 4, backgroundColor: '#000a', borderRadius: 24 }}>
-          <MovieBookmark movie={tile.movie} overlay />
-        </View>
-      )}
     </View>
   );
 }

@@ -191,7 +191,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       rebuilding.current = true;
       try {
         player.clear();
-        for (const entry of items) player.add(entry.sources[0]);
+        // Playlist mutations cross the native bridge directly in SDK 58.
+        for (const entry of items) player.add({ uri: entry.sources[0] });
         player.skipTo(target);
       } finally {
         rebuilding.current = false;
