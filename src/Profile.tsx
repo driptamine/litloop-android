@@ -1,6 +1,5 @@
 import { useScreenTopInset } from './ScreenTopInset';
-import { SearchButton } from './SearchButton';
-import { AccountMenu } from './AccountMenu';
+import { FeedHeader, feedHeaderHeight } from './FeedHeader';
 import { themedStyles, useAppTheme } from './AppTheme';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
@@ -122,24 +121,23 @@ export function Profile({ username, ownTab = false }: { username: string; ownTab
 
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
-      <View style={[styles.toolbar, { paddingTop: topInset }]}>
-        {ownTab ? <AccountMenu /> : <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={back} style={styles.back}>
+      {ownTab ? <FeedHeader title={username} /> : <View style={[styles.toolbar, { paddingTop: topInset }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={back} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.accent} />
-        </Pressable>}
+        </Pressable>
         <Text style={styles.toolbarTitle} numberOfLines={1}>{username}</Text>
-        {ownTab && <SearchButton />}
-      </View>
+      </View>}
       {!profile || !header ? (
         error ? <Retry message={error} onPress={retry} />
           : profile === null || !username ? <Text style={styles.status}>Profile not found.</Text>
             : <ActivityIndicator style={styles.status} color={colors.accent} />
       ) : section === 'Tracks' ? (
-        <Tracks username={profile.username} header={header} activeMediaId={activeMediaId} onPlayMedia={setActiveMediaId} />
+        <Tracks username={profile.username} header={header} topPadding={ownTab ? feedHeaderHeight + topInset : 0} activeMediaId={activeMediaId} onPlayMedia={setActiveMediaId} />
       ) : (
         <FlatList
           data={posts}
           extraData={activeMediaId}
-          contentContainerStyle={[styles.content, { paddingBottom: overlayHeight + 14 }]}
+          contentContainerStyle={[styles.content, { paddingTop: ownTab ? feedHeaderHeight + topInset : 0, paddingBottom: overlayHeight + 14 }]}
           keyExtractor={post => String(post.id)}
           ListHeaderComponent={header}
           ListEmptyComponent={postError ? <Retry message="Could not load posts." onPress={retry} />
@@ -157,9 +155,10 @@ export function Profile({ username, ownTab = false }: { username: string; ownTab
   );
 }
 
-function Tracks({ username, header, activeMediaId, onPlayMedia }: {
+function Tracks({ username, header, topPadding, activeMediaId, onPlayMedia }: {
   username: string;
   header: ReactElement;
+  topPadding: number;
   activeMediaId?: string;
   onPlayMedia: (id: string) => void;
 }) {
@@ -180,7 +179,7 @@ function Tracks({ username, header, activeMediaId, onPlayMedia }: {
     <FlatList
       data={items}
       extraData={activeMediaId}
-      contentContainerStyle={[styles.content, { paddingBottom: overlayHeight + 14 }]}
+      contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: overlayHeight + 14 }]}
       keyExtractor={item => item.id}
       ListHeaderComponent={header}
       onEndReached={loadMore}

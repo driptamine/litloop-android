@@ -207,20 +207,20 @@ export function ChatConversationList({
 
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
-    toolbar: { flexDirection: 'row', alignItems: 'center', marginBottom: 5 },
+    toolbar: { flexDirection: 'row', alignItems: 'center', marginBottom: 5, padding: 3, borderRadius: 18, backgroundColor: '#88888835', overflow: 'hidden' },
     tabs: { alignItems: 'center', gap: 5 },
     tab: {
       minWidth: 44,
       height: 40,
       paddingHorizontal: 6,
       borderRadius: 12,
-      backgroundColor: '#88888824',
+      backgroundColor: 'transparent',
       borderWidth: 1,
       borderColor: 'transparent',
       justifyContent: 'center',
       alignItems: 'center',
     },
-    selected: { backgroundColor: '#88888855', borderColor: '#88888899' },
+    selected: { backgroundColor: '#88888877', borderColor: '#aaaaaa88' },
     label: { color: colors.text, fontSize: 13, fontWeight: '700' },
     emoji: { fontSize: 17 },
     action: { color: colors.accent, fontWeight: '700' },

@@ -1,15 +1,15 @@
 import { useScreenTopInset } from './ScreenTopInset';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Documents from 'expo-document-picker';
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, Text, View } from 'react-native';
+import { type ComponentRef, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MyTracks } from './Attachments';
 import { useAppTheme } from './AppTheme';
 import { UploadProgressView } from './UploadProgress';
 import { uploadLibraryTrack, type Upload, type UploadProgress } from './api';
-import { AccountMenu } from './AccountMenu';
-import { SearchButton } from './SearchButton';
+import { FeedHeader, feedHeaderHeight } from './FeedHeader';
+import type { MediaItem } from './media';
 import { router } from 'expo-router';
 import { PageHeader } from './PageHeader';
 import { PhoneMusic } from './PhoneMusic';
@@ -25,6 +25,12 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
   const [transfer, setTransfer] = useState<UploadProgress>();
   const [revision, setRevision] = useState(0);
   const pending = useRef(false);
+  const searchRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const listRef = useRef<FlatList<MediaItem>>(null);
+  function searchMusic() {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    requestAnimationFrame(() => searchRef.current?.focus());
+  }
   const username = session?.account.username;
 
   async function upload(file: Upload) {
@@ -71,21 +77,23 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {tab ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: topInset, gap: 8 }}>
-          <AccountMenu />
-          <Text style={{ flex: 1, fontSize: 24, fontWeight: '700', color: colors.text }}>My Music</Text>
-          <SearchButton />
-        </View>
+        <FeedHeader title="My Music" onSearch={searchMusic} searchLabel="Search My Music" />
       ) : (
         <PageHeader title="My Music" />
       )}
       {!session && (
-        <Pressable onPress={() => router.navigate('/profile')} style={{ padding: 16 }}>
+        <Pressable onPress={() => router.navigate('/profile')} style={{ padding: 16, marginTop: tab ? feedHeaderHeight + topInset : 0 }}>
           <Text style={{ color: colors.accent }}>Sign in to view your music.</Text>
         </Pressable>
       )}
       {!!session && (
-        <>
+        username && <MyTracks
+          key={username + revision}
+          username={username}
+          topPadding={tab ? feedHeaderHeight + topInset : 0}
+          searchRef={searchRef}
+          listRef={listRef}
+          header={<>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Upload music from phone"
@@ -108,8 +116,8 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
               {error}
             </Text>
           )}
-          {username && <MyTracks key={username + revision} username={username} />}
-        </>
+          </>}
+        />
       )}
       <Modal
         visible={picker}

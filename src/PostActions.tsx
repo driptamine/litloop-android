@@ -43,7 +43,7 @@ export function PostActions({
 
   async function react(dislike: boolean) {
     if (!session) return signIn();
-    if (busy.current || (dislike ? disliked : post.is_liked)) return;
+    if (busy.current) return;
     busy.current = true;
     setPending(true);
     fail(false);

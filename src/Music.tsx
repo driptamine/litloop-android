@@ -667,12 +667,14 @@ export function TrackRow({
   prepare,
   coverButton,
   queue,
+  flat = false,
 }: {
   item: MediaItem;
   saveControl?: boolean;
   prepare?: () => MediaItem;
   coverButton?: boolean;
   queue?: MediaItem[];
+  flat?: boolean;
 }) {
   const { track, player, play, togglePlayback } = useContext(Music)!;
   const { colors } = useAppTheme();
@@ -684,7 +686,7 @@ export function TrackRow({
         gap: 4,
         paddingHorizontal: 10,
         paddingVertical: 8,
-        borderRadius: 12,
+        borderRadius: flat ? 0 : 12,
         backgroundColor: colors.surfaceMuted,
       }}
     >

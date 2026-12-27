@@ -6,7 +6,7 @@ import { SearchButton } from './SearchButton';
 
 export const feedHeaderHeight = 56;
 
-export function FeedHeader({ title }: { title: string }) {
+export function FeedHeader({ title, onSearch, searchLabel }: { title: string; onSearch?: () => void; searchLabel?: string }) {
   const { colors } = useAppTheme();
   const topInset = useScreenTopInset();
   return (
@@ -18,7 +18,7 @@ export function FeedHeader({ title }: { title: string }) {
       >
         {title}
       </Text>
-      <SearchButton />
+      <SearchButton onPress={onSearch} label={searchLabel} />
     </View>
   );
 }

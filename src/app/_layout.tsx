@@ -108,6 +108,8 @@ function RootStack() {
                             <Stack.Screen name="index" />
                             <Stack.Screen name="(tabs)" />
                             <Stack.Screen name="movies/index" />
+                            <Stack.Screen name="search/movies" />
+                            <Stack.Screen name="search/chats" />
                             <Stack.Screen name="movies/[movieId]" />
                             <Stack.Screen name="[username]" />
                             <Stack.Protected guard={session !== null}>

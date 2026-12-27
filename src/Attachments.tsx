@@ -4,7 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Documents from 'expo-document-picker';
 import * as Picker from 'expo-image-picker';
 import * as Library from 'expo-media-library/legacy';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -25,7 +25,7 @@ import { UploadProgressView } from './UploadProgress';
 import { getProfileTracks, uploadLibraryTrack, type Upload, type UploadProgress } from './api';
 import { useAppTheme } from './AppTheme';
 import { PhoneMusic } from './PhoneMusic';
-import { readMedia } from './media';
+import { readMedia, type MediaItem } from './media';
 import { clock, TrackCoverButton, TrackRow } from './Music';
 import { useBottomOverlayHeight } from './Navigation';
 import { useSession } from './Session';
@@ -568,11 +568,19 @@ export function MyTracks({
   files = [],
   disabled = false,
   toggle,
+  header,
+  topPadding = 0,
+  searchRef,
+  listRef,
 }: {
   username: string;
   files?: Upload[];
   disabled?: boolean;
   toggle?: (item: Upload) => void;
+  header?: ReactNode;
+  topPadding?: number;
+  searchRef?: RefObject<ComponentRef<typeof TextInput> | null>;
+  listRef?: RefObject<FlatList<MediaItem> | null>;
 }) {
   const { colors } = useAppTheme();
   const overlayHeight = useBottomOverlayHeight();
@@ -608,84 +616,90 @@ export function MyTracks({
   );
   const { items, loading, loadMore, failedPage, retry, refreshing, refresh } = usePagedList(getPage);
   return (
-    <>
-      <TextInput
-        accessibilityLabel="Search My music"
-        placeholder="Search My music"
-        placeholderTextColor={colors.secondary}
-        value={search}
-        onChangeText={setSearch}
-        returnKeyType="search"
-        style={[styles.trackSearch, { color: colors.text, backgroundColor: colors.surfaceMuted }]}
-      />
-      {library.failed && (
-        <Text accessibilityRole="button" onPress={library.retry} style={{ padding: 12, color: colors.accent }}>
-          Could not load saved music. Retry
-        </Text>
-      )}
-      <FlatList
-        data={items}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: toggle ? 0 : overlayHeight + 12 }}
-        refreshing={refreshing}
-        onRefresh={() => {
-          library.retry();
-          refresh();
-        }}
-        keyExtractor={(item) => item.id}
-        onEndReached={loadMore}
-        onEndReachedThreshold={0.6}
-        keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={
-          !loading && failedPage === null ? (
-            <Text style={{ padding: 16, color: colors.secondary }}>
-              {query ? 'No matching tracks.' : 'No tracks in your library yet.'}
+    <FlatList
+      ref={listRef}
+      ListHeaderComponent={
+        <>
+          {header}
+          <TextInput
+            ref={searchRef}
+            accessibilityLabel="Search My music"
+            placeholder="Search My music"
+            placeholderTextColor={colors.secondary}
+            value={search}
+            onChangeText={setSearch}
+            returnKeyType="search"
+            style={[styles.trackSearch, { color: colors.text, backgroundColor: colors.surfaceMuted }]}
+          />
+          {library.failed && (
+            <Text accessibilityRole="button" onPress={library.retry} style={{ padding: 12, color: colors.accent }}>
+              Could not load saved music. Retry
             </Text>
-          ) : undefined
-        }
-        ListFooterComponent={<ListStatus loading={loading} failed={failedPage !== null} retry={retry} />}
-        renderItem={({ item }) => {
-          if (!toggle) return <TrackRow item={item} coverButton queue={items} />;
-          const selected = files.some((file) => file.trackId === item.trackId);
-          return (
-            <View style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
-              <TrackCoverButton item={item} disabled={disabled} queue={items} />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                disabled={disabled || !item.sources.length}
-                onPress={() =>
-                  toggle({
-                    kind: 'track',
-                    trackId: item.trackId,
-                    uri: item.sources[0],
-                    name: item.title,
-                    type: 'audio/*',
-                  })
-                }
-                style={{ flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
-              >
-                <View style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
-                  <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
-                    {item.title}
+          )}
+        </>
+      }
+      data={items}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingTop: topPadding, paddingBottom: toggle ? 0 : overlayHeight + 12 }}
+      progressViewOffset={topPadding}
+      refreshing={refreshing}
+      onRefresh={() => {
+        library.retry();
+        refresh();
+      }}
+      keyExtractor={(item) => item.id}
+      onEndReached={loadMore}
+      onEndReachedThreshold={0.6}
+      keyboardShouldPersistTaps="handled"
+      ListEmptyComponent={
+        !loading && failedPage === null ? (
+          <Text style={{ padding: 16, color: colors.secondary }}>
+            {query ? 'No matching tracks.' : 'No tracks in your library yet.'}
+          </Text>
+        ) : undefined
+      }
+      ListFooterComponent={<ListStatus loading={loading} failed={failedPage !== null} retry={retry} />}
+      renderItem={({ item }) => {
+        if (!toggle) return <TrackRow item={item} coverButton queue={items} flat />;
+        const selected = files.some((file) => file.trackId === item.trackId);
+        return (
+          <View style={[styles.track, { backgroundColor: selected ? colors.accentSoft : colors.surface }]}>
+            <TrackCoverButton item={item} disabled={disabled} queue={items} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              disabled={disabled || !item.sources.length}
+              onPress={() =>
+                toggle({
+                  kind: 'track',
+                  trackId: item.trackId,
+                  uri: item.sources[0],
+                  name: item.title,
+                  type: 'audio/*',
+                })
+              }
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
+            >
+              <View style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
+                <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
+                  {item.title}
+                </Text>
+                {item.detail && (
+                  <Text numberOfLines={1} style={{ color: colors.secondary }}>
+                    {item.detail}
                   </Text>
-                  {item.detail && (
-                    <Text numberOfLines={1} style={{ color: colors.secondary }}>
-                      {item.detail}
-                    </Text>
-                  )}
-                </View>
-                <Ionicons
-                  name={selected ? 'checkmark-circle' : 'add-circle-outline'}
-                  size={24}
-                  color={colors.accent}
-                />
-              </Pressable>
-            </View>
-          );
-        }}
-      />
-    </>
+                )}
+              </View>
+              <Ionicons
+                name={selected ? 'checkmark-circle' : 'add-circle-outline'}
+                size={24}
+                color={colors.accent}
+              />
+            </Pressable>
+          </View>
+        );
+      }}
+    />
   );
 }
 

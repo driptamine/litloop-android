@@ -38,6 +38,7 @@ export function resolveMediaUrl(path?: string | null): string | undefined {
 
 async function request<T>(path: string, options: RequestInit, accessToken?: string): Promise<T> {
   const response = await fetch(BASE + path, {
+    ...(accessToken ? { cache: 'no-store' as const } : {}),
     ...options,
     headers: {
       ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
@@ -49,13 +50,47 @@ async function request<T>(path: string, options: RequestInit, accessToken?: stri
   return response.json();
 }
 
+// Inspect expiry only to schedule refresh. Authentication remains server-side.
+function expiresSoon(token: string): boolean {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return false;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let bits = 0;
+    let buffer = 0;
+    let json = '';
+    for (const character of payload.replace(/=+$/, '')) {
+      const value = alphabet.indexOf(character);
+      if (value < 0) return false;
+      buffer = (buffer << 6) | value;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        json += String.fromCharCode((buffer >> bits) & 255);
+      }
+    }
+    const { exp } = JSON.parse(json);
+    return typeof exp === 'number' && Number.isFinite(exp) && exp * 1000 <= Date.now() + 30_000;
+  } catch {
+    return false;
+  }
+}
+
 async function withApiSession<T>(
   send: (accessToken?: string) => Promise<T>,
   signal?: AbortSignal | null,
   allowRefresh = true,
 ): Promise<T> {
   const session = apiSession;
-  const accessToken = session?.accessToken;
+  let accessToken = session?.accessToken;
+  // Public endpoints accept expired credentials as a guest instead of returning 401.
+  // Refresh first so their personalized reaction flags cannot silently disappear.
+  if (allowRefresh && session && accessToken && expiresSoon(accessToken)) {
+    const replacement = await session.refresh(accessToken);
+    if (session !== apiSession || signal?.aborted) throw new Error('Request canceled.');
+    if (!replacement) throw new HttpError(401);
+    accessToken = replacement;
+  }
   let result: T;
   try {
     result = await send(accessToken);
@@ -468,6 +503,18 @@ export async function getFypMemes(signal: AbortSignal): Promise<FypMeme[]> {
 }
 
 export const getMovie = (id: number, signal: AbortSignal) => req<FypMovie>(`/movies/${id}`, { signal });
+
+export async function searchMovies(query: string, page: number, signal: AbortSignal) {
+  const data = await req<{ items: FypMovie[]; num_pages?: number; next?: number | null }>(
+    `/movies/list?page=${page}&search=${encodeURIComponent(query)}`, { signal },
+  );
+  return { items: data.items, next: (data.num_pages !== undefined ? page < data.num_pages : Boolean(data.next)) ? page + 1 : null };
+}
+
+export async function searchChatUsers(query: string, signal: AbortSignal): Promise<ChatUser[]> {
+  const data = await req<{ results: ChatUser[] }>(`/users/search?q=${encodeURIComponent(query)}`, { signal });
+  return data.results;
+}
 
 export const getLikedTracks = (signal: AbortSignal) => req<{ tracks: unknown[] }>('/tracks/liked', { signal });
 export const toggleLibraryTrack = (id: number) =>
