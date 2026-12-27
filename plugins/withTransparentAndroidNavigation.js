@@ -1,6 +1,21 @@
-const { withMainActivity } = require('expo/config-plugins');
+const { withAndroidStyles, withMainActivity } = require('expo/config-plugins');
 
 module.exports = function withTransparentAndroidNavigation(config) {
+  config = withAndroidStyles(config, (mod) => {
+    const theme = mod.modResults.resources.style?.find((style) => style.$.name === 'AppTheme');
+    if (!theme) throw new Error('Could not find AppTheme for transparent system bars');
+    const values = {
+      'android:statusBarColor': '@android:color/transparent',
+      'android:navigationBarColor': '@android:color/transparent',
+      'android:navigationBarDividerColor': '@android:color/transparent',
+      'android:enforceStatusBarContrast': 'false',
+      'android:enforceNavigationBarContrast': 'false',
+      'android:windowDrawsSystemBarBackgrounds': 'true',
+    };
+    theme.item = (theme.item ?? []).filter((item) => !(item.$.name in values));
+    theme.item.push(...Object.entries(values).map(([name, value]) => ({ $: { name }, _: value })));
+    return mod;
+  });
   return withMainActivity(config, (mod) => {
     const source = mod.modResults.contents;
     if (source.includes('applyTransparentNavigationBar()')) return mod;
@@ -17,6 +32,13 @@ module.exports = function withTransparentAndroidNavigation(config) {
   override fun onResume() {
     super.onResume()
     applyTransparentNavigationBar()
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      window.decorView.post { applyTransparentNavigationBar() }
+    }
   }
 
   @Suppress("DEPRECATION")

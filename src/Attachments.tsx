@@ -21,7 +21,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getProfileTracks, uploadLibraryTrack, type Upload } from './api';
+import { UploadProgressView } from './UploadProgress';
+import { getProfileTracks, uploadLibraryTrack, type Upload, type UploadProgress } from './api';
 import { useAppTheme } from './AppTheme';
 import { PhoneMusic } from './PhoneMusic';
 import { readMedia } from './media';
@@ -58,6 +59,7 @@ export function Attachments({
   const [phoneMusic, selectPhoneMusic] = useState(false);
   const [libraryUpload, setLibraryUpload] = useState(false);
   const uploadingTrack = useRef(false);
+  const [transfer, setTransfer] = useState<UploadProgress>();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const disabled = sending || busy;
@@ -101,12 +103,13 @@ export function Attachments({
     uploadingTrack.current = true;
     setBusy(true);
     try {
-      await uploadLibraryTrack(file);
+      await uploadLibraryTrack(file, setTransfer);
       setLibraryUpload(false);
       selectPhoneMusic(false);
     } catch {
       Alert.alert('Could not upload the track. Try again.');
     } finally {
+      setTransfer(undefined);
       uploadingTrack.current = false;
       setBusy(false);
     }
@@ -153,7 +156,7 @@ export function Attachments({
         }));
       }
       if (saveToLibrary) {
-        if (extra[0]) await uploadLibraryTrack(extra[0]);
+        if (extra[0]) await uploadLibraryTrack(extra[0], setTransfer);
         setLibraryUpload(false);
         selectPhoneMusic(false);
         return;
@@ -176,6 +179,7 @@ export function Attachments({
           : 'Could not open the selected files. Try the system picker.',
       );
     } finally {
+      setTransfer(undefined);
       setBusy(false);
     }
   }
@@ -279,6 +283,7 @@ export function Attachments({
                   <Text style={{ color: colors.accent, fontWeight: '700' }}>Upload from phone</Text>
                 </Pressable>
               )}
+              {busy && transfer && <UploadProgressView progress={transfer} />}
               {phoneMusic && libraryUpload && (
                 <Text style={[styles.uploadMusic, { color: colors.secondary }]}>
                   {busy ? 'Uploading track…' : 'Choose a track to upload to My music.'}

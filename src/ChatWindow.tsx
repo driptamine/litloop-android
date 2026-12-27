@@ -1,5 +1,5 @@
+import { UploadProgressView } from './UploadProgress';
 import { Attachments, PendingFiles } from './Attachments';
-import type { Upload } from './api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { themedStyles, useAppTheme } from './AppTheme';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,7 +18,7 @@ import {
   View,
 } from 'react-native';
 
-import { getChatHistory, getMessages, resolveMediaUrl, sendMessage } from './api';
+import { getChatHistory, getMessages, resolveMediaUrl, sendMessage, type Upload, type UploadProgress } from './api';
 import { ChatHeader } from './ChatHeader';
 import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
 import { ChatWallpaper, readWallpaper } from './ChatWallpaper';
@@ -58,6 +58,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
   const [sendError, setSendError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [sending, setSending] = useState(false);
+  const [transfer, setTransfer] = useState<UploadProgress>();
 
   const [selectedMedia, setSelectedMedia] = useState<ChatAttachment>();
   const pendingSend = useRef(false);
@@ -88,7 +89,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
     setSendError('');
 
     try {
-      const sent = await sendMessage(chat.id, draft, files);
+      const sent = await sendMessage(chat.id, draft, files, setTransfer);
       Keyboard.dismiss();
       show(false);
       setFiles([]);
@@ -101,6 +102,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
     } catch (e) {
       setSendError(String(e));
     } finally {
+      setTransfer(undefined);
       pendingSend.current = false;
       setSending(false);
     }
@@ -108,6 +110,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
 
   const composer = (
     <View style={styles.footer}>
+      {sending && transfer && <UploadProgressView progress={transfer} />}
       {sendError ? <Text style={styles.error}>Could not send message. {sendError}</Text> : null}
       <PendingFiles files={files} setFiles={setFiles} disabled={sending} />
       <View style={styles.composer}>

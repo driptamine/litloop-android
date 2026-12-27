@@ -88,6 +88,12 @@ function RootStack() {
                         <Stack
                           screenOptions={{
                             headerShown: false,
+                            ...(overlay ? {
+                              statusBarColor: 'transparent',
+                              statusBarTranslucent: true,
+                              navigationBarColor: 'transparent',
+                              navigationBarTranslucent: true,
+                            } : {}),
                             contentStyle: {
                               backgroundColor: colors.background,
                               paddingBottom: overlay && !scrollsBehindDock ? Math.max(bottom, dockHeight) : 0,

@@ -5,7 +5,8 @@ import { ActivityIndicator, Modal, Platform, Pressable, Text, View } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MyTracks } from './Attachments';
 import { useAppTheme } from './AppTheme';
-import { uploadLibraryTrack, type Upload } from './api';
+import { UploadProgressView } from './UploadProgress';
+import { uploadLibraryTrack, type Upload, type UploadProgress } from './api';
 import { AccountMenu } from './AccountMenu';
 import { SearchButton } from './SearchButton';
 import { router } from 'expo-router';
@@ -19,6 +20,7 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
   const [picker, setPicker] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [transfer, setTransfer] = useState<UploadProgress>();
   const [revision, setRevision] = useState(0);
   const pending = useRef(false);
   const username = session?.account.username;
@@ -29,7 +31,7 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
     setUploading(true);
     setError('');
     try {
-      await uploadLibraryTrack(file);
+      await uploadLibraryTrack(file, setTransfer);
       setRevision((value) => value + 1);
       setPicker(false);
     } catch {
@@ -37,6 +39,7 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
     } finally {
       pending.current = false;
       setUploading(false);
+      setTransfer(undefined);
     }
   }
 
@@ -97,6 +100,7 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
               {uploading ? 'Uploading…' : 'Upload from phone'}
             </Text>
           </Pressable>
+          {uploading && transfer && !picker && <UploadProgressView progress={transfer} />}
           {!!error && !picker && (
             <Text accessibilityRole="alert" style={{ color: colors.error, padding: 12 }}>
               {error}
@@ -133,6 +137,7 @@ export default function MyMusicScreen({ tab = false }: { tab?: boolean }) {
               {error}
             </Text>
           )}
+          {uploading && transfer && <UploadProgressView progress={transfer} />}
           {picker && (
             <PhoneMusic
               files={[]}

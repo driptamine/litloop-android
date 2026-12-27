@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { createPost, HttpError, type Upload } from '../api';
+import { UploadProgressView } from '../UploadProgress';
+import { createPost, HttpError, type Upload, type UploadProgress } from '../api';
 import { Attachments, PendingFiles } from '../Attachments';
 import { PageHeader } from '../PageHeader';
 import { useAppTheme } from '../AppTheme';
@@ -15,6 +16,7 @@ export default function Compose() {
   const [pending, sending] = useState(false);
   const [error, fail] = useState('');
   const [stage, progress] = useState('');
+  const [transfer, setTransfer] = useState<UploadProgress>();
   const inFlight = useRef(false);
   const disabled = pending || (!text.trim() && !files.length);
   async function publish() {
@@ -27,7 +29,7 @@ export default function Compose() {
       await createPost(text.trim(), files, (value) => {
         step = value;
         progress(value);
-      });
+      }, setTransfer);
       router.dismissTo({ pathname: '/feed', params: { published: String(Date.now()) } });
     } catch (e) {
       const reason =
@@ -61,6 +63,7 @@ export default function Compose() {
           }}
         />
         <Text style={{ color: colors.secondary, alignSelf: 'flex-end' }}>{text.length}/100</Text>
+        {pending && transfer && <UploadProgressView progress={transfer} />}
         <PendingFiles files={files} setFiles={setFiles} disabled={pending} />
         <Pressable
           disabled={pending}

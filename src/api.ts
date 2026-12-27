@@ -161,11 +161,39 @@ export type Upload = {
   size?: number;
 };
 
-async function uploadAttachment<T>(path: string, item: Upload): Promise<T> {
+export type UploadProgress = {
+  filename: string;
+  loaded: number;
+  total: number;
+  stage: 'preparing' | 'uploading' | 'saving' | 'complete';
+};
+export type UploadObserver = (progress: UploadProgress) => void;
+
+function transferReporter(item: Upload, observer?: UploadObserver) {
+  let loaded = 0;
+  let total = item.size ?? item.file?.size ?? 0;
+  return {
+    stage(stage: UploadProgress['stage']) {
+      if (stage === 'complete' && total > 0) loaded = total;
+      observer?.({ filename: item.title || item.name, loaded, total, stage });
+    },
+    progress(bytesSent: number, totalBytes: number) {
+      if (totalBytes > 0) total = totalBytes;
+      loaded = Math.max(loaded, Math.max(0, total > 0 ? Math.min(bytesSent, total) : bytesSent));
+      observer?.({ filename: item.title || item.name, loaded, total, stage: 'uploading' });
+    },
+  };
+}
+
+async function uploadAttachment<T>(path: string, item: Upload, observer?: UploadObserver): Promise<T> {
+  const report = transferReporter(item, observer);
+  report.stage('preparing');
   if (item.file) {
     const body = new FormData();
     body.append('file', item.file, item.name);
-    return req<T>(path, { method: 'POST', body });
+    const result = await req<T>(path, { method: 'POST', body });
+    report.stage('complete');
+    return result;
   }
   return withApiSession(async (token) => {
     const { File, UploadType } = await import('expo-file-system');
@@ -174,10 +202,13 @@ async function uploadAttachment<T>(path: string, item: Upload): Promise<T> {
       uploadType: UploadType.MULTIPART,
       fieldName: 'file',
       mimeType: item.type,
+      onProgress: ({ bytesSent, totalBytes }) => report.progress(bytesSent, totalBytes),
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     });
     if (result.status < 200 || result.status >= 300) throw new HttpError(result.status);
-    return JSON.parse(result.body) as T;
+    const data = JSON.parse(result.body) as T;
+    report.stage('complete');
+    return data;
   });
 }
 
@@ -194,21 +225,26 @@ export const changePassword = (old_password: string, new_password: string) =>
 
 const uploaded = new WeakMap<Upload, { session: ApiSession; id: number }>();
 
-async function putMedia(item: Upload, url: string, headers: Record<string, string>) {
+async function putMedia(item: Upload, url: string, headers: Record<string, string>, observer?: (sent: number, total: number) => void) {
   if (item.file) {
     const response = await fetch(url, { method: 'PUT', headers, body: item.file });
     if (!response.ok) throw new HttpError(response.status);
     return response.headers.get('etag');
   }
   const { File } = await import('expo-file-system');
-  const result = await new File(item.uri).upload(url, { httpMethod: 'PUT', headers, mimeType: item.type });
+  const result = await new File(item.uri).upload(url, {
+    httpMethod: 'PUT', headers, mimeType: item.type,
+    onProgress: ({ bytesSent, totalBytes }) => observer?.(bytesSent, totalBytes),
+  });
   if (result.status < 200 || result.status >= 300) throw new HttpError(result.status);
   return Object.entries(result.headers).find(([key]) => key.toLowerCase() === 'etag')?.[1];
 }
 
-async function uploadMedia(item: Upload, session: ApiSession) {
+async function uploadMedia(item: Upload, session: ApiSession, observer?: UploadObserver) {
+  const report = transferReporter(item, observer);
   const cached = uploaded.get(item);
-  if (cached?.session === session) return cached.id;
+  if (cached?.session === session) { report.stage('complete'); return cached.id; }
+  report.stage('preparing');
   const post = <T>(action: string, body: object) => {
     if (session !== apiSession) throw new Error('Account changed');
     return req<T>('/' + item.kind + 's/' + action, { method: 'POST', body: JSON.stringify(body) });
@@ -228,8 +264,12 @@ async function uploadMedia(item: Upload, session: ApiSession) {
   } else {
     ({ url } = await post<{ url: string }>('get_presigned_url', { upload_id, key, part_number: 1 }));
   }
-  const etag = await putMedia(item, url, headers);
+  report.stage('uploading');
+  const etag = await putMedia(item, url, headers, (sent, total) => {
+    if (session === apiSession) report.progress(sent, total);
+  });
   if (!upload_url && !resumable_url && !etag) throw new Error('Missing upload receipt');
+  report.stage('saving');
   const { id } = await post<{ id: number }>('complete_upload', {
     upload_id,
     key,
@@ -241,39 +281,40 @@ async function uploadMedia(item: Upload, session: ApiSession) {
   });
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid attachment');
   uploaded.set(item, { session, id });
+  report.stage('complete');
   return id;
 }
 
-async function prepareMedia(files: Upload[], session: ApiSession, progress?: (message: string) => void) {
+async function prepareMedia(files: Upload[], session: ApiSession, progress?: (message: string) => void, observer?: UploadObserver) {
   const ids = { photo_ids: [] as number[], video_ids: [] as number[], track_ids: [] as number[] };
   for (const [index, item] of files.entries()) {
     if (item.kind === 'file') throw new Error('Unsupported attachment');
     progress?.('Uploading ' + (index + 1) + ' of ' + files.length + '…');
-    const id = item.kind === 'track' && item.trackId ? item.trackId : await uploadMedia(item, session);
+    const id = item.kind === 'track' && item.trackId ? item.trackId : await uploadMedia(item, session, observer);
     ids[`${item.kind}_ids`].push(id);
   }
   if (session !== apiSession) throw new Error('Account changed');
   return ids;
 }
 
-export function uploadLibraryTrack(item: Upload) {
+export function uploadLibraryTrack(item: Upload, observer?: UploadObserver) {
   if (!apiSession) throw new HttpError(401);
   if (item.kind !== 'track') throw new Error('Choose an audio track.');
-  return uploadMedia(item, apiSession);
+  return uploadMedia(item, apiSession, observer);
 }
 
 export const getTrack = (id: number, signal: AbortSignal) => req<unknown>(`/tracks/${id}`, { signal });
 
-export async function createPost(description: string, files: Upload[], progress?: (message: string) => void) {
+export async function createPost(description: string, files: Upload[], progress?: (message: string) => void, observer?: UploadObserver) {
   const session = apiSession;
   if (!session) throw new HttpError(401);
-  const ids = await prepareMedia(files, session, progress);
+  const ids = await prepareMedia(files, session, progress, observer);
   if (session !== apiSession) throw new Error('Account changed');
   progress?.('Publishing…');
   return req<Post>('/posts/create', { method: 'POST', body: JSON.stringify({ description, ...ids }) });
 }
 
-export async function sendMessage(id: number, text: string, files: Upload[] = []): Promise<Message> {
+export async function sendMessage(id: number, text: string, files: Upload[] = [], observer?: UploadObserver): Promise<Message> {
   if (files.some((file) => !file.trackId && (file.size ?? 0) >= 64 * 1024 * 1024)) {
     throw new Error('Each attachment must be smaller than 64 MB.');
   }
@@ -303,7 +344,7 @@ export async function sendMessage(id: number, text: string, files: Upload[] = []
       });
       continue;
     }
-    const result = await uploadAttachment<{ url: string }>('/chats/upload', item);
+    const result = await uploadAttachment<{ url: string }>('/chats/upload', item, observer);
     if (account !== apiSession || !result.url) throw new Error('Upload canceled');
     attachments.push({
       url: result.url,
