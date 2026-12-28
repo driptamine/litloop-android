@@ -53,7 +53,7 @@ function RootStack() {
   const { top, bottom } = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(0);
   const overlay = Platform.OS === 'android';
-  const scrollsBehindDock = ['/feed', '/fyp', '/chat', '/music', '/profile', '/my-music'].includes(path);
+  const scrollsBehindDock = ['/feed', '/fyp', '/chat', '/music', '/profile', '/my-music'].includes(path) || path.startsWith('/movies/') || path.startsWith('/search/');
 
   return (
     <ThemeProvider value={navigationThemes[mode]}>

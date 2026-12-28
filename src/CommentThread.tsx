@@ -21,6 +21,7 @@ import { TrackRow } from './Music';
 import { flattenComments } from './commentTree';
 import { ThreadLines, indentWidth, maxIndent, rowPadding } from './ThreadLines';
 import { useSession } from './Session';
+import { reactionHaptics } from './reactionHaptics';
 
 type Vote = -1 | 0 | 1;
 
@@ -300,11 +301,13 @@ export function CommentThread({ id, post }: { id: number; post?: ReactElement })
                           accessibilityState={{ selected: vote === direction }}
                           style={styles.action}
                           onPress={() => {
-                            if (requireSession())
+                            if (requireSession()) {
+                              reactionHaptics();
                               setVotes((current) => ({
                                 ...current,
                                 [row.id]: vote === direction ? 0 : direction,
                               }));
+                            }
                           }}
                         >
                           <Ionicons

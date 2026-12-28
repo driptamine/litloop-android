@@ -6,9 +6,11 @@ import { useMovieBookmarks } from '../../MovieBookmarks';
 import { MovieCard } from '../../MovieCard';
 import { PageHeader } from '../../PageHeader';
 import { useSession } from '../../Session';
+import { useBottomOverlayHeight } from '../../Navigation';
 
 export default function MoviesScreen() {
   const { colors } = useAppTheme();
+  const overlayHeight = useBottomOverlayHeight();
   const { session } = useSession();
   const { movies } = useMovieBookmarks();
   const [search, setSearch] = useState('');
@@ -34,7 +36,7 @@ export default function MoviesScreen() {
       ) : (
         <FlatList data={items} keyExtractor={(movie) => String(movie.id)}
           keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-          contentContainerStyle={{ padding: 12, gap: 10 }}
+          contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: overlayHeight + 12 }}
           renderItem={({ item }) => <MovieCard movie={item} />}
           ListEmptyComponent={<Text style={{ color: colors.secondary }}>
             {query ? 'No matching saved movies.' : 'No saved movies yet. Open a movie in FYP and tap Bookmark.'}

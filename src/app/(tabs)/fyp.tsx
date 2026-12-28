@@ -2,7 +2,7 @@ import { useScreenTopInset } from '../../ScreenTopInset';
 import { CreatePostButton, useBottomOverlayHeight } from '../../Navigation';
 import { FeedHeader, feedHeaderHeight } from '../../FeedHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import {
   ActivityIndicator,
   FlatList,
@@ -40,7 +40,6 @@ export default function FypScreen() {
   const [loading, setLoading] = useState(true);
   const [memesLoading, setMemesLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const refreshedAt = useRef(0);
   const [hasNext, setHasNext] = useState(false);
   const [error, setError] = useState('');
   const loadingPage = useRef(true);
@@ -73,7 +72,6 @@ export default function FypScreen() {
           return Array.from(byId.values());
         });
         setHasNext(result.hasNext);
-        if (page === 1) refreshedAt.current = Date.now();
       })
       .catch(() => {
         if (!controller.signal.aborted) setError('Could not load movies.');
@@ -132,12 +130,6 @@ export default function FypScreen() {
     setAttempt((value) => value + 1);
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (refreshedAt.current && Date.now() - refreshedAt.current > 60_000) refresh();
-    }, [refresh]),
-  );
-
   function loadNext() {
     if (!hasNext || loadingPage.current || error) return;
     loadingPage.current = true;
@@ -162,6 +154,7 @@ export default function FypScreen() {
         onRefresh={refresh}
         progressViewOffset={feedHeaderHeight + topInset}
         keyExtractor={(group) => group[0].key}
+        getItemLayout={(_, index) => ({ length: size * 2 + gap * 2, offset: feedHeaderHeight + topInset + index * (size * 2 + gap * 2), index })}
         contentContainerStyle={[styles.grid, { paddingTop: feedHeaderHeight + topInset, paddingBottom: 80 + overlayHeight }]}
         onEndReached={loadNext}
         onEndReachedThreshold={0.55}

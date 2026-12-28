@@ -14,9 +14,11 @@ const defaultFolders = emojiChoices.slice(0, 8).map((emoji) => ({ emoji, chat_id
 export function ChatConversationList({
   chats,
   chatLoadFailed,
+  topPadding = 0,
 }: {
   chats: Chat[] | undefined;
   chatLoadFailed: boolean;
+  topPadding?: number;
 }) {
   const styles = useStyles();
   const overlayHeight = useBottomOverlayHeight();
@@ -78,7 +80,7 @@ export function ChatConversationList({
     }
   }
 
-  return (
+  const header = (
     <>
       <View style={styles.toolbar}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
@@ -159,15 +161,19 @@ export function ChatConversationList({
           </View>
         </View>
       )}
+    </>
+  );
+
+  return (
       <FlatList
         data={visible}
         keyExtractor={(chat) => String(chat.id)}
-        contentContainerStyle={[styles.content, { paddingBottom: 10 + overlayHeight }]}
-        ListHeaderComponent={
-          savedChat && !activeFolder ? (
-            <ChatRow chat={savedChat} onPress={() => openChat(savedChat)} />
-          ) : undefined
-        }
+        contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: 10 + overlayHeight }]}
+        progressViewOffset={topPadding}
+        ListHeaderComponent={<>
+          {header}
+          {savedChat && !activeFolder && <ChatRow chat={savedChat} onPress={() => openChat(savedChat)} />}
+        </>}
         ListEmptyComponent={
           chatLoadFailed ? undefined : (
             <Text style={styles.empty}>
@@ -201,7 +207,6 @@ export function ChatConversationList({
           />
         )}
       />
-    </>
   );
 }
 

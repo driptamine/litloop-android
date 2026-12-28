@@ -453,6 +453,14 @@ export type FypMovie = {
   description?: string | null;
 };
 
+export type MovieDetails = {
+  images: string[];
+  trailers: { title: string; url: string; thumbnail: string; official?: boolean }[];
+  imdb_id?: string;
+  imdb_rating?: number | null;
+};
+export const getMovieDetails = (id: number, signal: AbortSignal) => req<MovieDetails>(`/movies/${id}/details`, { signal });
+
 export type FypMeme = { id: number; title: string; url: string };
 export type MovieSource = 'popular' | 'catalog';
 
@@ -505,10 +513,11 @@ export async function getFypMemes(signal: AbortSignal): Promise<FypMeme[]> {
 export const getMovie = (id: number, signal: AbortSignal) => req<FypMovie>(`/movies/${id}`, { signal });
 
 export async function searchMovies(query: string, page: number, signal: AbortSignal) {
-  const data = await req<{ items: FypMovie[]; num_pages?: number; next?: number | null }>(
-    `/movies/list?page=${page}&search=${encodeURIComponent(query)}`, { signal },
+  const data = await req<{ results: { db_id: number; title: string; overview?: string; poster_path?: string }[]; total_pages: number }>(
+    `/movies/feed?page=${page}&query=${encodeURIComponent(query)}`, { signal },
   );
-  return { items: data.items, next: (data.num_pages !== undefined ? page < data.num_pages : Boolean(data.next)) ? page + 1 : null };
+  const items: FypMovie[] = data.results.filter(movie => movie.db_id > 0).map(movie => ({ id: movie.db_id, title: movie.title, description: movie.overview, poster: movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : undefined }));
+  return { items, next: page < data.total_pages ? page + 1 : null };
 }
 
 export async function searchChatUsers(query: string, signal: AbortSignal): Promise<ChatUser[]> {

@@ -18,6 +18,7 @@ import { PlayGlyph } from './PlayGlyph';
 import { useSession } from './Session';
 import type { MediaItem } from './media';
 import { musicSourceExpired, refreshMusicSource } from './musicSource';
+import { Equalizer } from './Equalizer';
 
 function playbackError(status: object): string | undefined {
   const error = (status as { error?: string | { message?: string } }).error;
@@ -648,7 +649,8 @@ export function TrackCoverButton({
   disabled?: boolean;
   queue?: MediaItem[];
 }) {
-  const { track, play, togglePlayback } = useContext(Music)!;
+  const { track, player, play, togglePlayback } = useContext(Music)!;
+  const current = item.id === track?.id;
   return (
     <Pressable
       accessibilityRole="button"
@@ -657,8 +659,16 @@ export function TrackCoverButton({
       onPress={() => (item.id === track?.id ? togglePlayback() : play(item, queue))}
     >
       <Artwork key={item.poster || item.artistImage} track={item} size={44} />
+      {current && <CoverPlayback player={player} />}
     </Pressable>
   );
+}
+
+function CoverPlayback({ player }: { player: AudioPlaylist }) {
+  const { playing } = usePlaybackStatus(player);
+  return <View pointerEvents="none" style={{ position: 'absolute', inset: 0, borderRadius: 8, backgroundColor: '#00000055', alignItems: 'center', justifyContent: 'center' }}>
+    <Equalizer playing={playing} />
+  </View>;
 }
 
 export function TrackRow({
@@ -771,5 +781,5 @@ export function TrackRow({
 
 function ActiveIcon({ player }: { player: AudioPlaylist }) {
   const { playing } = usePlaybackStatus(player);
-  return <PlayGlyph playing={playing} size={20} color="#121212" />;
+  return <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: '#00000077', alignItems: 'center', justifyContent: 'center' }}><Equalizer playing={playing} /></View>;
 }

@@ -7,6 +7,7 @@ import { useAppTheme } from './AppTheme';
 import { useMarks } from './Marks';
 import { useSession } from './Session';
 import type { Post } from './types';
+import { reactionHaptics } from './reactionHaptics';
 
 export type PostReaction = Pick<Post, 'is_liked' | 'likes_count' | 'is_disliked' | 'dislikes_count'>;
 
@@ -45,6 +46,7 @@ export function PostActions({
     if (!session) return signIn();
     if (busy.current) return;
     busy.current = true;
+    reactionHaptics();
     setPending(true);
     fail(false);
     try {

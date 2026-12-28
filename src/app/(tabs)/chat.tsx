@@ -36,10 +36,10 @@ export default function ChatsScreen() {
   if (!session) return <SignIn />;
 
   return (
-    <SafeAreaView edges={['left', 'right']} style={[styles.screen, { paddingTop: feedHeaderHeight + topInset }]}>
+    <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <FeedHeader title="Chats" />
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <ChatConversationList key={session.account.id} chats={chats} chatLoadFailed={!!error} />
+      <ChatConversationList topPadding={feedHeaderHeight + topInset} key={session.account.id} chats={chats} chatLoadFailed={!!error} />
     </SafeAreaView>
   );
 }
@@ -49,7 +49,6 @@ const useStyles = themedStyles((colors) =>
     screen: {
       flex: 1,
       paddingHorizontal: 16,
-      paddingTop: feedHeaderHeight,
       backgroundColor: colors.background,
     },
     error: { color: colors.error, marginBottom: 8 },
