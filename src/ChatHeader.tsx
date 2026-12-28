@@ -117,6 +117,7 @@ export function ChatHeader({ chat, onBack }: { chat: Chat; onBack: () => void })
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
     header: {
+      backgroundColor: 'transparent',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,

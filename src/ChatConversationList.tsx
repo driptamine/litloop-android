@@ -165,15 +165,14 @@ export function ChatConversationList({
   );
 
   return (
+    <View style={{ flex: 1, paddingTop: topPadding }}>
+      {header}
       <FlatList
+        style={{ flex: 1 }}
         data={visible}
         keyExtractor={(chat) => String(chat.id)}
-        contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: 10 + overlayHeight }]}
-        progressViewOffset={topPadding}
-        ListHeaderComponent={<>
-          {header}
-          {savedChat && !activeFolder && <ChatRow chat={savedChat} onPress={() => openChat(savedChat)} />}
-        </>}
+        contentContainerStyle={[styles.content, { paddingBottom: 10 + overlayHeight }]}
+        ListHeaderComponent={savedChat && !activeFolder ? <ChatRow chat={savedChat} onPress={() => openChat(savedChat)} /> : undefined}
         ListEmptyComponent={
           chatLoadFailed ? undefined : (
             <Text style={styles.empty}>
@@ -207,6 +206,7 @@ export function ChatConversationList({
           />
         )}
       />
+    </View>
   );
 }
 

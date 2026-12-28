@@ -160,10 +160,10 @@ export function ChatWindow({ chat, account, onBack }: Props) {
 
   return (
     <View style={styles.screen}>
+      <ChatWallpaper choice={wallpaper} background={colors.background} />
       <ChatHeader chat={chat} onBack={onBack} />
       <ChatMiniPlayer />
       <View style={styles.history}>
-        <ChatWallpaper choice={wallpaper} background={colors.background} />
         <FlatList
           ref={list}
           data={history}
@@ -309,8 +309,8 @@ function MessageBubble({
 
 const useStyles = themedStyles((colors) =>
   StyleSheet.create({
-    screen: { flex: 1, backgroundColor: colors.surface },
-    history: { flex: 1, backgroundColor: colors.background },
+    screen: { flex: 1, backgroundColor: colors.background },
+    history: { flex: 1, backgroundColor: 'transparent' },
     historyItems: { paddingHorizontal: 16, paddingVertical: 14 },
     emptyHistory: { flexGrow: 1, justifyContent: 'center' },
     status: { gap: 8, alignItems: 'center' },
@@ -371,6 +371,7 @@ const useStyles = themedStyles((colors) =>
       includeFontPadding: false,
     },
     footer: {
+      backgroundColor: colors.surface,
       paddingTop: 8,
       paddingHorizontal: 12,
       borderTopWidth: StyleSheet.hairlineWidth,
