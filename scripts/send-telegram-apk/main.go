@@ -130,7 +130,7 @@ func (p *transferProgress) Chunk(ctx context.Context, state uploader.ProgressSta
 	return nil
 }
 
-func send(parent context.Context, metadata, apkPath string) error {
+func send(parent context.Context, metadata, apkPath string, verifyOnly bool) error {
 	if !strings.EqualFold(filepath.Ext(apkPath), ".apk") {
 		return fmt.Errorf("expected an APK file")
 	}
@@ -183,6 +183,41 @@ func send(parent context.Context, metadata, apkPath string) error {
 			return fmt.Errorf("saved Telegram session is unauthorized")
 		}
 		api := client.API()
+		if verifyOnly {
+			history, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{Peer: &tg.InputPeerSelf{}, Limit: 100})
+			if err != nil {
+				return err
+			}
+			modified, ok := history.AsModified()
+			if !ok {
+				return fmt.Errorf("Saved Messages history is unavailable")
+			}
+			for _, item := range modified.GetMessages() {
+				message, ok := item.(*tg.Message)
+				if !ok {
+					continue
+				}
+				peer, ok := message.PeerID.(*tg.PeerUser)
+				if !ok || peer.UserID != status.User.ID {
+					continue
+				}
+				media, ok := message.Media.(*tg.MessageMediaDocument)
+				if !ok {
+					continue
+				}
+				document, ok := media.Document.(*tg.Document)
+				if !ok || document.Size != stat.Size() {
+					continue
+				}
+				for _, attribute := range document.Attributes {
+					if filename, ok := attribute.(*tg.DocumentAttributeFilename); ok && filename.FileName == filepath.Base(apkPath) {
+						fmt.Printf("Verified Saved Messages APK %s, %d bytes, message %d\n", filename.FileName, document.Size, message.ID)
+						return nil
+					}
+				}
+			}
+			return fmt.Errorf("APK %s was not found in the last 100 Saved Messages", filepath.Base(apkPath))
+		}
 		randomID := int64(rand.Uint64())
 		progress := newTransferProgress("Telegram upload", stat.Size())
 		file, err := uploader.NewUploader(api).WithThreads(4).WithProgress(progress).FromPath(ctx, apkPath)
@@ -240,6 +275,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Usage: go -C scripts/send-telegram-apk run . [--telegram-dir DIR] /path/to/LitLoop.apk")
 		flag.PrintDefaults()
 	}
+	verifyOnly := flag.Bool("verify", false, "verify an existing APK in Saved Messages without sending it again")
 	flag.Parse()
 	if flag.NArg() != 1 || *telegramDir == "" {
 		flag.Usage()
@@ -249,7 +285,7 @@ func main() {
 	if err == nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		err = send(ctx, *telegramDir, apk)
+		err = send(ctx, *telegramDir, apk, *verifyOnly)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
