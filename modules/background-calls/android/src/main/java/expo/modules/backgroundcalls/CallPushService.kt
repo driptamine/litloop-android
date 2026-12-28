@@ -15,6 +15,11 @@ import com.google.firebase.messaging.RemoteMessage
 class CallPushService : FirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
     val account = message.data["account_id"] ?: return
+    if (!isRegistered(this, account)) return
+    if (message.data["type"] == "new_message") {
+      MessageNotifications.show(this, message.data)
+      return
+    }
     val callId = message.data["call_id"]?.toLongOrNull()?.takeIf { it > 0 } ?: return
     val expires = message.data["expires_at"]?.toLongOrNull() ?: return
     val remaining = expires - System.currentTimeMillis()
@@ -73,6 +78,7 @@ class CallPushService : FirebaseMessagingService() {
       if (prefs.getString(ACCOUNT, null) == account) return
       prefs.edit().clear().putString(ACCOUNT, account).apply()
       clearNotifications(context)
+      MessageNotifications.clear(context)
     }
 
     internal fun setRegistered(context: Context, account: String, ready: Boolean): Boolean {

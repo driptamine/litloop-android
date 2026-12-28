@@ -23,6 +23,8 @@ import { AppThemeProvider, useAppTheme } from '../AppTheme';
 import { CallProvider } from '../calls/CallContext';
 import { palettes, type ThemeMode } from '../palette';
 import { SessionProvider, useSession } from '../Session';
+import { useChatSync } from '../useChatSync';
+import { UpdatePrompt } from '../UpdatePrompt';
 
 function createNavigationTheme(mode: ThemeMode) {
   const base = mode === 'dark' ? DarkTheme : DefaultTheme;
@@ -46,6 +48,7 @@ const navigationThemes = { light: createNavigationTheme('light'), dark: createNa
 
 function RootStack() {
   useBackgroundDefaults();
+  useChatSync();
   const { session, restoration, retryRestore } = useSession();
   useCallPushRegistration(session?.account.id);
   const { mode, colors } = useAppTheme();
@@ -59,6 +62,7 @@ function RootStack() {
     <ThemeProvider value={navigationThemes[mode]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <NavigationBar style={mode === 'dark' ? 'light' : 'dark'} />
+      <UpdatePrompt />
       {restoration !== 'ready' ? (
         <View style={[styles.restoring, { backgroundColor: colors.background }]}>
           {restoration === 'loading' ? (

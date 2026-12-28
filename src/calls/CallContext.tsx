@@ -3,6 +3,7 @@ import { AppState, Platform, Vibration } from 'react-native';
 import { getCallIceServers, getCallState, getIncomingCall, openCallSocket, sendCallCommand } from '../api';
 import { useSession } from '../Session';
 import { backgroundCalls } from './backgroundCalls';
+import { emitChatEvent } from '../chatEvents';
 import { callAudio } from './callAudio';
 import { CallOverlay } from './CallOverlay';
 import { CallPeer, openLocalMedia, stopLocalMedia } from './CallPeer';
@@ -166,7 +167,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       next.onopen = () => { void checkIncoming(); };
       next.onmessage = event => {
         if (controller.signal.aborted || typeof event.data !== 'string') return;
-        try { onEvent(JSON.parse(event.data)); } catch { /* Ignore unrelated messages. */ }
+        try { const data = JSON.parse(event.data); emitChatEvent(data); onEvent(data); } catch { /* Ignore unrelated messages. */ }
       };
       next.onclose = () => { if (socket === next) socket = undefined; };
     }

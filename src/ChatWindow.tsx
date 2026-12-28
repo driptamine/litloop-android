@@ -2,10 +2,17 @@ import { UploadProgressView } from './UploadProgress';
 import { Attachments, PendingFiles } from './Attachments';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { themedStyles, useAppTheme } from './AppTheme';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useMemo, useRef, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
+import { MessageActions, type MessageAction } from './MessageActions';
+import { mergeMessages, removeMessage, replaceMessage } from './chatMessages';
+import { emitChatEvent, onChatEvent, getActiveChat, setActiveChat } from './chatEvents';
+import { useSession } from './Session';
+import { backgroundCalls } from './calls/backgroundCalls';
 import { useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   FlatList,
   Keyboard,
@@ -18,7 +25,7 @@ import {
   View,
 } from 'react-native';
 
-import { getChatHistory, getMessages, resolveMediaUrl, sendMessage, type Upload, type UploadProgress } from './api';
+import { getChatHistory, getMessages, resolveMediaUrl, sendMessage, editChatMessage, deleteChatMessage, markChatRead, type Upload, type UploadProgress } from './api';
 import { ChatHeader } from './ChatHeader';
 import { ChatMediaPreview, ChatMediaViewer } from './ChatMedia';
 import { ChatWallpaper, readWallpaper } from './ChatWallpaper';
@@ -28,11 +35,6 @@ import type { Chat, ChatUser, Message } from './types';
 
 const messageTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
-function mergeMessages(current: Message[], incoming: Message[]): Message[] {
-  const byId = new Map(current.map((message) => [message.id, message]));
-  for (const message of incoming) byId.set(message.id, message);
-  return Array.from(byId.values()).sort((left, right) => left.id - right.id);
-}
 
 type Props = {
   chat: Chat;
@@ -48,6 +50,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
     }, []),
   );
   const { colors } = useAppTheme();
+  const { setChats } = useSession();
   const styles = useStyles();
 
   const [messages, setMessages] = useState<Message[]>();
@@ -60,27 +63,97 @@ export function ChatWindow({ chat, account, onBack }: Props) {
   const [sending, setSending] = useState(false);
   const [transfer, setTransfer] = useState<UploadProgress>();
 
+  const [menu, setMenu] = useState<Message>();
+  const [replyTo, setReplyTo] = useState<Message>();
+  const [editing, setEditing] = useState<Message>();
+  const [editText, setEditText] = useState('');
+  const [acting, setActing] = useState(false);
+  const pendingAction = useRef(false);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const deleted = useRef(new Set<number>());
+  const syncLive = useRef(new Set<number>());
   const [selectedMedia, setSelectedMedia] = useState<ChatAttachment>();
   const pendingSend = useRef(false);
   const list = useRef<FlatList<Message>>(null);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     const controller = new AbortController();
+    let retryRead: ReturnType<typeof setTimeout> | undefined;
+    let marking = false;
+    let readAgain = false;
+    async function markRead() {
+      if (controller.signal.aborted || getActiveChat() !== chat.id || AppState.currentState !== 'active') return;
+      clearTimeout(retryRead);
+      if (marking) { readAgain = true; return; }
+      marking = true;
+      try { await markChatRead(chat.id, controller.signal); }
+      catch { if (!controller.signal.aborted) retryRead = setTimeout(() => void markRead(), 3000); }
+      finally { marking = false; if (readAgain) { readAgain = false; void markRead(); } }
+    }
+    function foreground(state: string) {
+      if (state !== 'active') {
+        setActiveChat(undefined);
+        backgroundCalls?.setActiveChat?.(null);
+        return;
+      }
+      setActiveChat(chat.id);
+      backgroundCalls?.setActiveChat?.(chat.id);
+      setChats(current => current?.map(item => item.id === chat.id ? { ...item, unread_count: 0 } : item));
+      emitChatEvent({ type: 'chat_opened', chat_id: chat.id });
+      void markRead();
+    }
+    foreground(AppState.currentState || 'active');
+    const appState = AppState.addEventListener('change', foreground);
+    const unsubscribe = onChatEvent(event => {
+      if (Number(event.chat_id ?? event.message?.chat_id) !== chat.id) return;
+      if ((event.type === 'new_message' || event.type === 'chat_updated') && event.message) {
+        const message = event.message;
+        syncLive.current.add(message.id);
+        if (!deleted.current.has(message.id)) setMessages(current => mergeMessages(current ?? [], [message]));
+        if (message.user_id !== account?.id) void markRead();
+      } else if (event.type === 'message_edited' && event.message) {
+        const message = event.message;
+        if (!deleted.current.has(message.id)) setMessages(current => replaceMessage(current ?? [], message));
+      } else if (event.type === 'message_deleted' && event.message_id) {
+        deleted.current.add(event.message_id);
+        setMessages(current => removeMessage(current ?? [], event.message_id!));
+        setReplyTo(current => current?.id === event.message_id ? undefined : current);
+        setEditing(current => current?.id === event.message_id ? undefined : current);
+        setMenu(current => current?.id === event.message_id ? undefined : current);
+      } else if (event.type === 'messages_read' && event.read_by !== account?.id) {
+        const ids = new Set(event.message_ids);
+        setMessages(current => current?.map(message => ids.has(message.id) ? { ...message, is_read: true } : message));
+      }
+    });
+    return () => { controller.abort(); clearTimeout(retryRead); appState.remove(); unsubscribe(); setActiveChat(undefined); backgroundCalls?.setActiveChat?.(null); };
+  }, [chat.id, account?.id, setChats]));
+
+  useFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    syncLive.current = new Set();
     async function load() {
+      let fetched: Message[] = [];
       try {
         for await (const page of getChatHistory(chat.id, controller.signal)) {
-          if (!controller.signal.aborted) setMessages((current) => mergeMessages(current ?? [], page));
+          if (controller.signal.aborted) return;
+          fetched = mergeMessages(fetched, page.filter(message => !deleted.current.has(message.id)));
+          setMessages(current => mergeMessages(current ?? [], fetched));
         }
-      } catch (error) {
-        if (!controller.signal.aborted) setHistoryError(String(error));
-      }
+        if (!controller.signal.aborted) {
+          setHistoryError('');
+          const ids = new Set(fetched.map(message => message.id));
+          setMessages(current => mergeMessages((current ?? []).filter(message => ids.has(message.id) || syncLive.current.has(message.id)), fetched).filter(message => !deleted.current.has(message.id)));
+        }
+      } catch (error) { if (!controller.signal.aborted) setHistoryError(String(error)); }
     }
     void load();
     return () => controller.abort();
-  }, [chat.id, attempt]);
+  // Retry must restart this request while the conversation stays focused.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.id, attempt]));
 
   const history = useMemo(() => messages?.slice().reverse(), [messages]);
-  const canSend = (files.length > 0 || draft.trim().length > 0) && !sending;
+  const canSend = !sending && !acting && (editing ? editText !== editing.text && (!!editText.trim() || !!editing.attachments?.length || !!editing.voice_message) : files.length > 0 || draft.trim().length > 0);
 
   async function submit() {
     if (!canSend || pendingSend.current) return;
@@ -89,7 +162,19 @@ export function ChatWindow({ chat, account, onBack }: Props) {
     setSendError('');
 
     try {
-      const sent = await sendMessage(chat.id, draft, files, setTransfer);
+      if (editing) {
+        const updated = await editChatMessage(chat.id, editing.id, editText);
+        setMessages(current => replaceMessage(current ?? [], updated));
+        emitChatEvent({ type: 'message_edited', chat_id: chat.id, message: updated });
+        setEditing(undefined);
+        setEditText('');
+        Keyboard.dismiss();
+        return;
+      }
+      const sent = await sendMessage(chat.id, draft, files, setTransfer, replyTo?.id);
+      syncLive.current.add(sent.id);
+      emitChatEvent({ type: 'chat_updated', chat_id: chat.id, message: sent });
+      setReplyTo(undefined);
       Keyboard.dismiss();
       show(false);
       setFiles([]);
@@ -97,7 +182,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
       setDraft('');
       list.current?.scrollToOffset({ offset: 0, animated: true });
       getMessages(chat.id, undefined, messages?.at(-1)?.id)
-        .then((recent) => setMessages((current) => mergeMessages(current ?? [], recent)))
+        .then((recent) => setMessages((current) => mergeMessages(current ?? [], recent.filter(message => !deleted.current.has(message.id)))))
         .catch(() => {});
     } catch (e) {
       setSendError(String(e));
@@ -108,13 +193,53 @@ export function ChatWindow({ chat, account, onBack }: Props) {
     }
   }
 
+  async function messageAction(action: MessageAction) {
+    const target = menu;
+    if (!target || pendingAction.current || sending) return;
+    if (action === 'reply') {
+      setEditing(undefined); setReplyTo(target); setMenu(undefined);
+      requestAnimationFrame(() => input.current?.focus());
+      return;
+    }
+    if (action === 'edit') {
+      if (target.user_id !== account?.id) return;
+      setReplyTo(undefined); setEditing(target); setEditText(target.text); setMenu(undefined);
+      requestAnimationFrame(() => input.current?.focus());
+      return;
+    }
+    pendingAction.current = true; setActing(true);
+    try {
+      if (action === 'copy') await Clipboard.setStringAsync(target.text);
+      else {
+        if (target.user_id !== account?.id) return;
+        await deleteChatMessage(chat.id, target.id, action);
+        deleted.current.add(target.id);
+        setMessages(current => removeMessage(current ?? [], target.id));
+        emitChatEvent({ type: 'message_deleted', chat_id: chat.id, message_id: target.id });
+        setReplyTo(current => current?.id === target.id ? undefined : current);
+        setEditing(current => current?.id === target.id ? undefined : current);
+      }
+      setMenu(undefined);
+    } catch {
+      Alert.alert('Could not complete this action', 'Try again.');
+    } finally { pendingAction.current = false; setActing(false); }
+  }
+
   const composer = (
     <View style={styles.footer}>
       {sending && transfer && <UploadProgressView progress={transfer} />}
-      {sendError ? <Text style={styles.error}>Could not send message. {sendError}</Text> : null}
-      <PendingFiles files={files} setFiles={setFiles} disabled={sending} />
+      {sendError ? <Text style={styles.error}>Could not {editing ? 'save' : 'send'} message. {sendError}</Text> : null}
+      {(replyTo || editing) && <View style={styles.replyComposer}>
+        <Ionicons name={editing ? 'create-outline' : 'arrow-undo-outline'} size={22} color={colors.accent} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.accent, fontWeight: '700' }}>{editing ? 'Edit message' : `Reply to ${replyTo?.username || 'message'}`}</Text>
+          <Text numberOfLines={1} style={{ color: colors.secondary }}>{(editing || replyTo)?.text || 'Attachment'}</Text>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel editing' : 'Cancel reply'} disabled={sending} onPress={() => { setEditing(undefined); setReplyTo(undefined); }} style={{ padding: 10 }}><Ionicons name="close" size={22} color={colors.secondary} /></Pressable>
+      </View>}
+      {!editing && <PendingFiles files={files} setFiles={setFiles} disabled={sending} />}
       <View style={styles.composer}>
-        {!picker && (
+        {!picker && !editing && (
           <Pressable
             disabled={sending}
             accessibilityLabel="Attach files"
@@ -128,18 +253,19 @@ export function ChatWindow({ chat, account, onBack }: Props) {
           </Pressable>
         )}
         <TextInput
-          accessibilityLabel="Message"
+          ref={input}
+          accessibilityLabel={editing ? 'Edit message text' : 'Message'}
           editable={!sending}
           multiline
-          onChangeText={setDraft}
+          onChangeText={editing ? setEditText : setDraft}
           placeholder="Write a message…"
           placeholderTextColor={colors.muted}
           style={styles.input}
-          value={draft}
+          value={editing ? editText : draft}
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Send message"
+          accessibilityLabel={editing ? 'Save message' : 'Send message'}
           disabled={!canSend}
           onPress={submit}
           style={({ pressed }) => [
@@ -151,7 +277,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
           {sending ? (
             <ActivityIndicator color={colors.onAction} />
           ) : (
-            <Ionicons name="send" size={21} color={colors.onAction} />
+            <Ionicons name={editing ? 'checkmark' : 'send'} size={21} color={colors.onAction} />
           )}
         </Pressable>
       </View>
@@ -193,7 +319,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
             )
           }
           renderItem={({ item }) => (
-            <MessageBubble chatId={chat.id} message={item} account={account} onOpenMedia={setSelectedMedia} />
+            <MessageBubble chatId={chat.id} message={item} account={account} onOpenMedia={setSelectedMedia} onMenu={() => { if (!sending && !acting) { Keyboard.dismiss(); setMenu(item); } }} />
           )}
           ListFooterComponent={
             history?.length && historyError ? (
@@ -217,6 +343,7 @@ export function ChatWindow({ chat, account, onBack }: Props) {
       ) : (
         composer
       )}
+      {menu && <MessageActions key={menu.id} message={menu} mine={menu.user_id === account?.id} busy={acting} onAction={action => void messageAction(action)} onClose={() => { if (!pendingAction.current) setMenu(undefined); }} />}
       {selectedMedia ? (
         <ChatMediaViewer
           chatId={chat.id}
@@ -234,11 +361,13 @@ function MessageBubble({
   message,
   account,
   onOpenMedia,
+  onMenu,
 }: {
   chatId: number;
   message: Message;
   account?: ChatUser;
   onOpenMedia: (item: ChatAttachment) => void;
+  onMenu: () => void;
 }) {
   const styles = useStyles();
   const { width } = useWindowDimensions();
@@ -248,7 +377,7 @@ function MessageBubble({
 
   return (
     <View style={[styles.messageRow, mine && styles.myRow]}>
-      <View style={[styles.bubble, mine && styles.myBubble]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Message: ${message.text || 'Attachment'}`} accessibilityHint="Open message actions" onPress={onMenu} onLongPress={onMenu} style={[styles.bubble, mine && styles.myBubble]}>
         {message.reply_to_message && (
           <View style={[styles.quote, mine && styles.myQuote]}>
             {message.reply_to_message.username ? (
@@ -262,7 +391,7 @@ function MessageBubble({
           </View>
         )}
         {message.text ? (
-          <Text style={[styles.messageText, mine && styles.myText]} selectable>
+          <Text style={[styles.messageText, mine && styles.myText]}>
             {message.text}
           </Text>
         ) : null}
@@ -293,6 +422,7 @@ function MessageBubble({
           </View>
         ) : null}
         <View style={styles.messageMeta}>
+          {message.edited_at && <Text style={[styles.time, mine && styles.myTime]}>edited</Text>}
           {Number.isFinite(timestamp) && (
             <Text style={[styles.time, mine && styles.myTime]}>{messageTime.format(timestamp)}</Text>
           )}
@@ -302,7 +432,7 @@ function MessageBubble({
             </Text>
           )}
         </View>
-      </View>
+      </Pressable>
     </View>
   );
 }
@@ -377,6 +507,7 @@ const useStyles = themedStyles((colors) =>
       borderTopWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
     },
+    replyComposer: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 8 },
     composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
     input: {
       flex: 1,

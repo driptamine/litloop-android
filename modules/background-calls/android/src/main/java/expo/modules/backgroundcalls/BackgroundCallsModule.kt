@@ -49,6 +49,11 @@ class BackgroundCallsModule : Module() {
       }
     }
 
+    Function("setActiveChat") { chatId: Double? ->
+      appContext.reactContext?.let { MessageNotifications.openChat(it, chatId?.toLong() ?: 0L) }
+      Unit
+    }
+
     Function("setPushReady") { accountId: String, ready: Boolean ->
       val context = appContext.reactContext
       if (context != null && CallPushService.setRegistered(context, accountId, ready)) {

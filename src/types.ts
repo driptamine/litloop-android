@@ -17,6 +17,9 @@ export type Chat = {
   username?: string | null;
   avatar?: string | null;
   last_message?: {
+    id?: number;
+    user_id?: number | null;
+    created_at?: string;
     text?: string | null;
     attachments?: unknown[] | null;
     voice_message?: { id: number } | null;
@@ -40,7 +43,9 @@ export type Message = {
   is_read?: boolean;
   attachments?: unknown[] | null;
   voice_message?: { id: number; url?: string | null } | null;
-  reply_to_message?: { username?: string; text?: string } | null;
+  edited_at?: string | null;
+  reply_to?: number | null;
+  reply_to_message?: { id?: number; username?: string; text?: string } | null;
 };
 
 export type UserProfile = ChatUser & {

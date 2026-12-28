@@ -349,7 +349,7 @@ export async function createPost(description: string, files: Upload[], progress?
   return req<Post>('/posts/create', { method: 'POST', body: JSON.stringify({ description, ...ids }) });
 }
 
-export async function sendMessage(id: number, text: string, files: Upload[] = [], observer?: UploadObserver): Promise<Message> {
+export async function sendMessage(id: number, text: string, files: Upload[] = [], observer?: UploadObserver, replyTo?: number): Promise<Message> {
   if (files.some((file) => !file.trackId && (file.size ?? 0) >= 64 * 1024 * 1024)) {
     throw new Error('Each attachment must be smaller than 64 MB.');
   }
@@ -392,10 +392,19 @@ export async function sendMessage(id: number, text: string, files: Upload[] = []
   if (account !== apiSession) throw new Error('Account changed');
   const response = await req<{ message: Message }>(`/chats/${id}/send`, {
     method: 'POST',
-    body: JSON.stringify({ text, attachments }),
+    body: JSON.stringify({ text, attachments, ...(replyTo ? { reply_to: replyTo } : {}) }),
   });
   return response.message;
 }
+
+export async function editChatMessage(chatId: number, messageId: number, text: string): Promise<Message> {
+  const result = await req<{ message: Message }>(`/chats/${chatId}/messages/${messageId}`, { method: 'PATCH', body: JSON.stringify({ text }) });
+  return result.message;
+}
+export const deleteChatMessage = (chatId: number, messageId: number, scope: 'me' | 'both') =>
+  req<{ deleted: boolean }>(`/chats/${chatId}/messages/${messageId}?scope=${scope}`, { method: 'DELETE' });
+export const markChatRead = (chatId: number, signal?: AbortSignal) =>
+  req(`/chats/${chatId}/read`, { method: 'POST', body: '{}', signal });
 
 type AuthResponse = {
   token?: string;

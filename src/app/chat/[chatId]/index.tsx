@@ -17,14 +17,14 @@ export default function ConversationScreen() {
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
-    if (!session || !validId || chats !== undefined) return;
+    if (!session || !validId || chat) return;
 
     const controller = new AbortController();
     listChats(controller.signal)
-      .then(data => { if (!controller.signal.aborted) setChats(data); })
+      .then(data => { if (!controller.signal.aborted) { setChats(data); if (!data.some(item => item.id === id)) setLoadFailed(true); } })
       .catch(() => { if (!controller.signal.aborted) setLoadFailed(true); });
     return () => controller.abort();
-  }, [session, validId, chats, setChats]);
+  }, [session, validId, chat, id, setChats]);
 
   function close() {
     if (router.canGoBack()) router.back();
@@ -34,7 +34,7 @@ export default function ConversationScreen() {
   if (!session) return <Redirect href="/chat" />;
   if (chat) return <ChatWindow key={chat.id} chat={chat} account={session.account} onBack={close} />;
 
-  const loading = !loadFailed && validId && chats === undefined;
+  const loading = !loadFailed && validId;
   return (
     <SafeAreaView edges={['left', 'right']} style={[styles.status, { backgroundColor: colors.surface }]}>
       <Text style={{ color: colors.text }}>{loading ? 'Loading chat…' : 'Could not open this chat.'}</Text>

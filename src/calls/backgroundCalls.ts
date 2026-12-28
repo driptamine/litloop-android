@@ -11,6 +11,7 @@ declare class BackgroundCalls extends NativeModule<{ onAnswer: () => void }> {
   startActiveCall?(caller: string, video: boolean): Promise<void>;
   stopActiveCall?(): Promise<void>;
   getPushToken?(): Promise<string | null>;
+  setActiveChat?(chatId: number | null): void;
   setPushReady?(accountId: string, ready: boolean): void;
   configure(accountId: string | null, accessToken: string | null, refreshToken: string | null): void;
   isEnabled(): boolean;
@@ -31,10 +32,10 @@ let requesting = false;
 export function useBackgroundDefaults() {
   useEffect(() => {
     const service = backgroundCalls;
-    if (!service || requesting || !service.isEnabled() || Number(Platform.Version) < 33) return;
+    if (!service || requesting || Number(Platform.Version) < 33) return;
     requesting = true;
     async function start() {
-      const key = 'calls.requested.v1';
+      const key = 'notifications.requested.v2';
       if (await SecureStore.getItemAsync(key)) return;
       const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
       const granted =
@@ -73,8 +74,12 @@ export function useCallPushRegistration(accountId?: number) {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void register();
     });
+    const retry = setInterval(() => {
+      if (AppState.currentState === 'active') void register();
+    }, 60_000);
     return () => {
       controller.abort();
+      clearInterval(retry);
       subscription.remove();
     };
   }, [accountId]);
